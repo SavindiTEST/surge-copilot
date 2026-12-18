@@ -1,0 +1,182 @@
+/* HireLens flat theme, from "HireLens prototype guide v2".
+   Loaded after prototype.css. It changes colours, boxes, outlines and hover
+   behaviour only; page structure and behaviour are untouched.
+   Rules: one solid colour per surface, a 1 px outline on every box, red only
+   for the main action / selection / current page, and colour carried by small
+   icons rather than tinted backgrounds. */
+
+:root{
+  --red:#ee2a3f;--deep:#bd1529;--rose:#ff8791;--g:#4ade80;--a:#ffc145;--b:#ffffff;--v:#ff8791;
+  --t2:#e6e1e2;--t3:#bdb7b9;
+  --line:#3a3637;--p:#191718;--r:#222021;--bg:#090909;
+  --field:#121011;--hov:#2b2829;--hovline:#6e6769;
+}
+
+html,body,.app{background:var(--bg)}
+
+/* ---------- buttons: flat, lift 1 px on hover, sink 2 px when pressed ---------- */
+.btn,.btn:hover,.btn:active,.btn.hov,.btn.prs,.btn.mid,.btn.p,.btn.g,.btn.q{background-image:none!important}
+.btn:after{display:none!important}
+.btn{background:#141213;border:1px solid #6e6769;box-shadow:none;height:42px;padding:0 17px;border-radius:10px;transition:background-color .15s ease-out,border-color .15s ease-out,box-shadow .15s ease-out,transform .15s ease-out}
+.btn.p,.btn.g{background:var(--red);border-color:var(--red)}
+.btn.q{background:transparent;border-color:transparent}
+.btn:hover,.btn.hov{background:#2b2829;border-color:#8a8386;transform:translateY(-1px);box-shadow:0 6px 14px -4px rgba(0,0,0,.6)}
+.btn.p:hover,.btn.g:hover,.btn.p.hov,.btn.g.hov{background:#ff4a5d;border-color:#ff4a5d;box-shadow:0 8px 18px -6px rgba(238,42,63,.75)}
+.btn.q:hover,.btn.q.hov{background:#222021;border-color:transparent;box-shadow:none;transform:none}
+.btn:active,.btn.prs{transform:translateY(2px);transition-duration:.08s;box-shadow:none;background:#141213;border-color:#fff}
+.btn.p:active,.btn.g:active,.btn.p.prs,.btn.g.prs{background:var(--deep);border-color:var(--deep)}
+.btn.q:active,.btn.q.prs{background:#222021;border-color:transparent}
+.btn.dis,.btn.dis:hover,.btn.dis:active{background:#2a2627;border-color:#3a3637;color:#b3acae;box-shadow:none;transform:none;cursor:not-allowed}
+.btn:hover .i,.btn.hov .i{transform:none}
+.btn:hover .arr,.btn.hov .arr{transform:translateX(3px)}
+.btn:focus-visible,.btn.foc{outline:2px solid #fff;outline-offset:3px}
+
+/* ---------- tiles: dark-red square, white icon ---------- */
+.tile,.tile.red,.tile.a,.tile.g,.tile.b,.tile.v{background:#3a1019;border:1px solid #5a1b27;color:#fff}
+
+/* ---------- panels and rows ---------- */
+.panel{background:var(--p);border:1px solid var(--line);border-radius:14px}
+.ph{border-bottom:1px solid var(--line);padding:14px 18px 13px}
+.ph h3{font-size:17.5px;gap:11px}
+.ph h3:before{width:28px;height:28px;border-radius:8px;transform:none;background:#3a1019 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 3.5 20.5 12 12 20.5 3.5 12z' transform='scale(.5) translate(12 12)'/%3E%3C/svg%3E") center/100% no-repeat;border:1px solid #5a1b27}
+.pb{padding:15px 18px 17px}
+
+.in{background:var(--r);border:1px solid var(--line);border-radius:12px;box-shadow:none}
+.in.hov,.in.c:hover{background:var(--hov);border-color:var(--hovline);transform:translateY(-1px);box-shadow:0 8px 18px -8px rgba(0,0,0,.7)}
+.in.mid{background:var(--hov);border-color:var(--hovline)}
+.in.prs,.in.c:active{background:#1c1a1b;border-color:#fff;transform:translateY(1px);box-shadow:none}
+.in.hov .tile,.in.c:hover .tile,.in.hov .av,.in.c:hover .av{transform:none}
+.in.sel,.in.sel:hover{background:#2a1017;border:1.5px solid var(--red);box-shadow:none;transform:none}
+
+.kpi{background:var(--p);border:1px solid var(--line);border-left:3px solid var(--red);border-radius:14px;box-shadow:-8px 0 22px -14px rgba(238,42,63,.85);flex-direction:row;justify-content:flex-start;align-items:center;gap:14px;padding:15px 18px}
+.kpi>.tile{order:-1;width:46px;height:46px;border-radius:12px;font-size:22px}
+.kpi>div:not(.tile){min-width:0}
+
+/* ---------- fields ---------- */
+.fld{background:var(--field);border:1px solid var(--line);border-radius:10px;box-shadow:none;height:43px}
+.fld:hover:not(.ro):not(.foc){border-color:var(--hovline)}
+.fld:not(.ro):after,.srch:after{display:none}
+.fld.foc,.fld:focus-within{border-color:var(--red)!important;box-shadow:0 0 0 3px rgba(238,42,63,.3)!important}
+.fld.err{border-color:var(--red)}
+.fld.ro{background:var(--r);border-color:var(--line)}
+.fld.ta{height:auto}
+.errm{color:var(--rose)}
+.ck{border:1.6px solid #8a8386;border-radius:5px}
+.ck.on{background:var(--red);border-color:var(--red)}
+.ck:before{display:none}
+.rd{border:1.6px solid #8a8386}
+.rd.on{border-color:var(--red)}
+.rd.on:after{background:var(--red)}
+.sw{background:#5a5557}
+.sw.on{background:var(--red)}
+.sw:after{box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+.seg{background:#0f0d0e;border:1px solid var(--line);border-radius:11px}
+.seg>.on,.seg>.on:hover{background:var(--red);box-shadow:none}
+.seg>.on.d{background:var(--deep)}
+.seg>span:not(.on):after{display:none}
+.seg>span:not(.on):hover,.seg>span.h{color:#fff;background:#222021}
+.seg i{color:var(--t3)}
+
+/* ---------- chips, tags, notices, people ---------- */
+.chip,.tag,.tag.v,.tag.a,.tag.g,.tag.b{background:#141213;border:1px solid #4a4446;color:#fff}
+.chip{border-radius:99px;height:27px}
+.tag{border-radius:6px}
+.chip.g .i{color:var(--g)}
+.chip.a .i{color:var(--a)}
+.chip.b .i,.chip.n .i{color:#fff}
+.chip.r .i{color:#ff6b78}
+.chip.v .i{color:var(--rose)}
+.tag .i,.tag.v .i,.tag.a .i,.tag.g .i,.tag.b .i{color:var(--rose)}
+.ver{background:#141213;border:1px solid #4a4446}
+
+.note,.note>div{background:var(--p)!important}
+.note{border:1px solid #4a4446;border-radius:12px}
+.note>div{border-radius:11px}
+.note .ic{background:var(--red);color:#fff;box-shadow:none;border-radius:9px}
+
+.av{background:#5a4a4e!important;color:#fff}
+.me .av{background:var(--red)!important}
+.bl{background:#1c1a1b;border:1.4px dashed #8a8386}
+
+.bar{background:#3a3637}
+.bar i{background:var(--red)}
+.mt i{border-color:#8a8386}
+
+/* ---------- tables ---------- */
+th{color:var(--t2)}
+td{border-top:1px solid var(--line)}
+tr.c:hover,tr.hv,tr.mid{background:var(--r)}
+tr.c:hover .ttl,tr.hv .ttl{transform:none}
+tr.c:hover td:last-child>.i,tr.hv td:last-child .i{transform:translateX(3px);color:#fff}
+tr.sel{background:#2a1017}
+tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+.hl{background:#3a2a0c}
+
+/* ---------- drop areas and score buttons ---------- */
+.dash{border:1.5px dashed #6e6769;background:transparent}
+.dash.c:hover,.dash.hov,.dash.mid,.dash.over{background:#3a1018;border-color:var(--red)}
+.dash.c:hover .i,.dash.hov .i{transform:none}
+.num{background:#222021;border:1px solid var(--line)}
+.num.hov,.num:hover{background:var(--red);border-color:var(--red);border-radius:9px;transform:translateY(-1px)}
+.num.on,.num.on:hover{background:var(--red);border-color:var(--red);box-shadow:none}
+.scb:not(.ro):hover{box-shadow:0 6px 16px -6px rgba(238,42,63,.5)}
+
+/* ---------- shell: side menu, top bar, header ---------- */
+.side{background:#0b0a0a;border-right:1px solid #262223}
+.nv{border:0;border-radius:10px}
+.nv:before{display:none}
+.nv:hover:not(.on),.nv.hov:not(.on){background:#222021;padding-left:11px;padding-right:8px;border:0}
+.nv:hover:not(.on) .i,.nv.hov:not(.on) .i{color:#e6d3d5}
+.nv.on,.nv.on:hover{background:var(--red);box-shadow:none;border:0}
+.bdg{background:#3a3637;border:0}
+.nv.on .bdg{background:var(--deep)}
+.me{background:var(--p);border:1px solid var(--line)}
+
+.top{background:#050505;border-bottom:1px solid #1f1c1d;position:relative;z-index:2}
+.srch{background:#161415;border:1px solid var(--line)}
+.srch:hover{border-color:var(--hovline)}
+.srch:focus-within{border-color:var(--red);box-shadow:0 0 0 3px rgba(238,42,63,.3)}
+.key{border-color:#6e6769}
+.ib{background:#0f0d0e;border:1px solid var(--line)}
+.ib:hover{background:#222021;border-color:var(--hovline)}
+.ib em{background:var(--red);box-shadow:0 0 0 2px #050505}
+
+.bs{height:32px;background:none;border:1px solid var(--line);border-radius:99px;padding:0 12px;gap:7px;box-shadow:none;font-weight:500;font-size:13px;color:var(--t3);cursor:default}
+.bs .i,.bs:hover .i{color:inherit;font-size:15px;transform:none}
+
+/* red light wave behind the page header, and the small red label above every title */
+.main:before{content:"";position:absolute;left:0;right:0;top:30px;height:170px;pointer-events:none;z-index:0;opacity:.9;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1300' height='170' viewBox='0 0 1300 170' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='b' x='-5%25' y='-50%25' width='110%25' height='200%25'%3E%3CfeGaussianBlur stdDeviation='7'/%3E%3C/filter%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23ee2a3f' stop-opacity='0'/%3E%3Cstop offset='.4' stop-color='%23ee2a3f' stop-opacity='0'/%3E%3Cstop offset='.58' stop-color='%23ee2a3f' stop-opacity='.85'/%3E%3Cstop offset='.8' stop-color='%23ee2a3f' stop-opacity='.9'/%3E%3Cstop offset='1' stop-color='%23ee2a3f' stop-opacity='.3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 60 C400 70 560 20 760 50 S1080 100 1300 30' fill='none' stroke='url(%23g)' stroke-width='12' filter='url(%23b)'/%3E%3Cpath d='M0 60 C400 70 560 20 760 50 S1080 100 1300 30' fill='none' stroke='url(%23g)' stroke-width='1.6'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+.body{z-index:1}
+.hd h1:before{content:"HIRELENS";display:block;font-size:12.6px;line-height:1.3;letter-spacing:.04em;font-weight:700;color:var(--red);margin-bottom:2px}
+.bk{color:var(--t2)}
+
+/* ---------- dialogs, toasts, menus ---------- */
+.dim{background:rgba(0,0,0,.45)}
+.dlg{background:var(--p);border:1px solid #4a4446;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.75)}
+.dlg .dh{border-bottom:1px solid var(--line)}
+.dlg .df{border-top:1px solid var(--line)}
+.x:hover{background:#222021}
+.x:hover .i{transform:none}
+.toast{background:var(--p);border:1px solid var(--line);border-radius:12px}
+.toast b{color:var(--rose)}
+.pop{background:var(--p);border:1px solid var(--hovline)}
+.opt:hover,.opt:focus{background:#2b2829}
+.ib,.x,.lnk{background-image:none}
+.ib:hover .i{animation:none}
+.del:hover{background:#2b2829}
+
+.shim,.shim *{background:#2a2627!important}
+@keyframes sh{to{background:#3a3637}}
+
+/* Retention: a hold shows a white pause icon that scales in. */
+.holdstate .chip .i{color:#fff;animation:scalein .3s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes scalein{from{transform:scale(0)}}
+
+/* ---------- pipeline cards, question editing, misc ---------- */
+.pcard{background:var(--r);border:1px solid var(--line)}
+.pcard:hover{transform:translateY(-1px);border-color:var(--hovline)}
+.qedit{background:var(--field);border-color:var(--red);box-shadow:0 0 0 3px rgba(238,42,63,.25)}
+.edit{background:var(--field)}
+.pen:hover{box-shadow:none}
+.login-art .blob{opacity:.55}

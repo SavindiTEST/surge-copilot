@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+.vite/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# OCR downloaded language files
+*.traineddata
+*.traineddata.gz
+
+# Logs
+*.log
+npm-debug.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Deployment files
+.vercel/
+
+# OCR language files
+*.traineddata
+*.traineddata.gz
