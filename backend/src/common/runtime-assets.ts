@@ -12,10 +12,10 @@
  */
 export function runtimeAssetPaths(): string[] {
   return [
-    require.resolve('pdfkit/standard-fonts/Helvetica'),
-    require.resolve('pdfkit/standard-fonts/HelveticaBold'),
-    require.resolve('pdfkit/standard-fonts/HelveticaOblique'),
-    require.resolve('pdfkit/standard-fonts/HelveticaBoldOblique'),
+    require.resolve('pdfkit/js/data/Helvetica.afm'),
+    require.resolve('pdfkit/js/data/Helvetica-Bold.afm'),
+    require.resolve('pdfkit/js/data/Helvetica-Oblique.afm'),
+    require.resolve('pdfkit/js/data/Helvetica-BoldOblique.afm'),
     require.resolve('tesseract.js-core/tesseract-core.wasm'),
     require.resolve('tesseract.js-core/tesseract-core-lstm.wasm'),
     require.resolve('tesseract.js-core/tesseract-core-simd.wasm'),
