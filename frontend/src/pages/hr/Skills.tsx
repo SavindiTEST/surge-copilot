@@ -23,6 +23,7 @@ interface SkillsData {
   current: { version: number; status: string; saved_at: string | null; saved_by: string | null; items: Item[] }
   approved: { version: number } | null
   total_cvs: number
+  versions?: { is_current: boolean; method: 'ai' | 'rules' | 'hr' }[]
 }
 
 const TOTAL: Record<Kind, number> = { must_have: 80, nice_to_have: 20 }
@@ -412,7 +413,9 @@ export default function Skills() {
             <div style={{ lineHeight: 1.85, fontSize: 13.5, color: '#fff', whiteSpace: 'pre-wrap' }}>{marked}</div>
             <div>
               <Tag tone="v" icon="sparkle">
-                AI found {data.current.items.length} skills
+                {data.current.items.length === 0
+                  ? 'No skills yet'
+                  : `${data.versions?.find(v => v.is_current)?.method === 'ai' ? 'AI found ' : ''}${data.current.items.length} skill${data.current.items.length === 1 ? '' : 's'}`}
               </Tag>
             </div>
           </div>

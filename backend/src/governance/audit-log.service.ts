@@ -14,6 +14,9 @@ import {
   CATEGORY_LABELS,
   eventId,
   isAiActor,
+  isOrphanSignIn,
+  RAW_ACTIONS,
+  unnamedActor,
   actionLabelFor,
 } from "../common/audit-format";
 
@@ -75,6 +78,7 @@ export class AuditLogService {
           .select(
             "id, user_id, action, entity_type, entity_id, details, created_at",
           )
+          .not("action", "in", RAW_ACTIONS)
           .order("created_at", { ascending: false })
           .range(from, Math.min(to, limit - 1));
 
@@ -105,6 +109,7 @@ export class AuditLogService {
     const docApp = new Map(docs.map((d) => [d.id, d.application_id]));
 
     const visible = rows.slice(0, limit).filter((row) => {
+      if (isOrphanSignIn(row)) return false;
       if (seesAll) return true;
       if (row.user_id === user.id) return true;
 
@@ -185,7 +190,7 @@ export class AuditLogService {
     const actor = row.user_id ? ctx.users.get(row.user_id) : undefined;
     const actorName = ai
       ? "AI system"
-      : (actor?.full_name ?? (row.user_id ? "Former user" : "System"));
+      : (actor?.full_name ?? (row.user_id ? "Former user" : unnamedActor(row)));
     const positionId =
       typeof row.details?.position_id === "string"
         ? row.details.position_id
@@ -262,7 +267,7 @@ export class AuditLogService {
 
     if (filters.actor === "ai") events = events.filter((e) => e.actor.is_ai);
     else if (filters.actor === "people")
-      events = events.filter((e) => !e.actor.is_ai);
+      events = events.filter((e) => !e.actor.is_ai && e.actor.name !== "System");
     else if (filters.actor && filters.actor !== "all") {
       events = events.filter((e) => userIds.get(e.id) === filters.actor);
     }

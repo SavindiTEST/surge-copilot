@@ -9,6 +9,7 @@ import { AuditService } from '../common/audit.service';
 import { SettingsService } from '../common/settings.service';
 import { AuthUser, initials, isUuid, requireRole } from '../common/roles';
 import { stageLabel } from '../common/stages';
+import { isAiActor, RAW_ACTIONS, unnamedActor } from '../common/audit-format';
 import { needsReview } from './needs-review';
 import { EvidenceService } from './evidence.service';
 import { ProfilesService } from './profiles.service';
@@ -240,6 +241,7 @@ export class CandidatesService {
       .from('audit_logs')
       .select('id, user_id, action, details, created_at')
       .eq('entity_id', application.id)
+      .not('action', 'in', RAW_ACTIONS)
       .order('created_at', { ascending: false })
       .limit(30);
 
@@ -250,6 +252,7 @@ export class CandidatesService {
             .from('audit_logs')
             .select('id, user_id, action, details, created_at')
             .eq('entity_id', snapshot.document.id)
+            .not('action', 'in', RAW_ACTIONS)
             .order('created_at', { ascending: false })
             .limit(10)
         ).data ?? []
@@ -350,7 +353,9 @@ export class CandidatesService {
         id: a.id,
         action: a.action,
         created_at: a.created_at,
-        actor: a.user_id ? names.get(a.user_id)?.full_name ?? 'Unknown' : 'AI system',
+        actor: a.user_id
+          ? names.get(a.user_id)?.full_name ?? 'Unknown'
+          : isAiActor(a as never) ? 'AI system' : unnamedActor(a as never),
         details: a.details,
       })),
       notice: {

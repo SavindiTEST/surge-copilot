@@ -381,8 +381,8 @@ export default function Upload() {
           </div>
           <table style={{ tableLayout: 'fixed', width: '100%' }}>
             <colgroup>
+              <col style={{ width: '23%' }} />
               <col style={{ width: '26%' }} />
-              <col style={{ width: '29%' }} />
               <col />
               <col style={{ width: 140 }} />
               <col style={{ width: 62 }} />
@@ -445,14 +445,17 @@ export default function Upload() {
                       {e.check === 'ready' && <Chip tone="g">Ready</Chip>}
                       {e.check === 'ocr' && <Chip tone="b">Will use text recognition</Chip>}
                       {e.check === 'duplicate' && (
-                        <>
-                          <Chip tone="a" style={{ whiteSpace: 'normal', height: 'auto', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' }}>
-                            {e.reason}
+                        <div title={e.reason} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, padding: '6px 0' }}>
+                          <Chip tone="a" style={{ height: 'auto', maxWidth: '100%', textAlign: 'left', borderRadius: 10, padding: '7px 10px', lineHeight: 1.35 }}>
+                            <span style={{ minWidth: 0 }}>
+                              <span style={{ display: 'block' }}>Same email as</span>
+                              <b style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.reason?.replace('Possible duplicate of ', '')}</b>
+                            </span>
                           </Chip>
                           <Btn sm onClick={() => keepBoth(e.key)}>
                             Keep both
                           </Btn>
-                        </>
+                        </div>
                       )}
                       {e.check === 'rejected' && (
                         <Chip tone="r" style={{ marginRight: -140, fontSize: 12.8 }}>

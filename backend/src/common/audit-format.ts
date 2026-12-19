@@ -49,6 +49,10 @@ export const CATEGORY_LABELS: Record<string, string> = {
 const LABELS: Record<string, string> = {
   user_signed_in: 'Signed in',
   user_signed_out: 'Signed out',
+  application_submitted: 'Added an application',
+  application_status_updated: 'Changed application status',
+  cv_registered: 'Added a CV file',
+  cv_retried: 'Retried reading a CV',
   password_set: 'Set password',
   user_invited: 'Invited user',
   role_changed: 'Changed role',
@@ -124,6 +128,37 @@ const LABELS: Record<string, string> = {
   thresholds_updated: 'Edited validation thresholds',
 };
 
+/**
+ * The database also notes every table write as a bare INSERT, UPDATE or DELETE.
+ * Those rows say nothing about who or what, so screens and exports leave them
+ * out. They stay in the table. Use with .not('action', 'in', RAW_ACTIONS).
+ */
+export const RAW_ACTIONS = '("INSERT","UPDATE","DELETE")';
+
+/** Recorded without a person because the app saves them by itself during an upload. */
+const AUTOMATIC_ACTIONS = ['application_submitted', 'cv_registered', 'application_status_updated'];
+
+const SIGN_IN_ACTIONS = ['user_signed_in', 'user_signed_out', 'password_set'];
+
+const SIGNED_IN_AS: Record<string, string> = {
+  hr: 'HR',
+  interviewer: 'Interviewer',
+  hiring_manager: 'Hiring manager',
+  management: 'Management',
+};
+
+/** A sign-in whose account no longer exists: not a real login worth listing. */
+export function isOrphanSignIn(row: AuditRowLike): boolean {
+  return !row.user_id && SIGN_IN_ACTIONS.includes(row.action);
+}
+
+/** Who to name when an entry has no person on it. */
+export function unnamedActor(row: AuditRowLike): 'System' | 'Former user' {
+  const actor = row.details?.actor;
+
+  return actor === 'rules' || actor === 'system' || AUTOMATIC_ACTIONS.includes(row.action) ? 'System' : 'Former user';
+}
+
 const CONSENT_SOURCE_TEXT: Record<string, string> = {
   job_advert_form: 'Job advert form',
   email_reply: 'Email reply',
@@ -172,9 +207,7 @@ export function actionCategory(action: string): string {
 }
 
 export function isAiActor(row: AuditRowLike): boolean {
-  const actor = row.details?.actor;
-
-  return !row.user_id && (actor === 'ai_system' || actor === undefined || actor === 'rules' || actor === 'system');
+  return !row.user_id && row.details?.actor === 'ai_system';
 }
 
 export function eventId(id: string): string {
@@ -209,7 +242,7 @@ export function auditDetail(row: AuditRowLike, ctx: AuditContext): string {
     case 'cv_uploaded':
       return `${candidate ?? 'CV'} · ${str(d.file_name) ?? ''}`.trim();
     case 'candidates_shortlisted':
-      return `${d.count ?? 0} candidates${position ? ` · ${position.title}` : ''}`;
+      return `${d.count ?? 0} candidate${d.count === 1 ? '' : 's'}${position ? ` · ${position.title}` : ''}`;
     case 'decision_recorded':
       return str(d.main_reason)
         ? `${str(d.main_reason)}${d.snapshot ? ', snapshot saved' : ''}`
@@ -220,6 +253,22 @@ export function auditDetail(row: AuditRowLike, ctx: AuditContext): string {
       return d.score !== null && d.score !== undefined
         ? `${d.score} of 100${d.requirements_version ? `, skills list v${d.requirements_version}` : ''}`
         : `${candidate ?? 'CV'} · parsed`;
+    case 'user_signed_in':
+      return SIGNED_IN_AS[String(d.role)] ? `As ${SIGNED_IN_AS[String(d.role)]}` : '';
+    case 'cv_registered':
+      return /pdf/i.test(String(d.file_type)) ? 'PDF file' : /word|docx/i.test(String(d.file_type)) ? 'Word file' : '';
+    case 'data_request_completed':
+    case 'data_deleted':
+    case 'data_copy_exported':
+      return str(d.reference) ?? str(d.reference_code) ?? '';
+    case 'report_downloaded':
+      return str(d.filename) ?? '';
+    case 'report_scheduled':
+      return str(d.format)?.toUpperCase() ?? '';
+    case 'audit_exported':
+      return [str(d.format)?.toUpperCase(), typeof d.rows === 'number' ? `${d.rows} entr${d.rows === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ');
+    case 'application_status_updated':
+      return str(d.new_status) ? String(d.new_status).replace(/_/g, ' ') : '';
     case 'identity_revealed':
       return str(d.reason) ?? '';
     case 'cv_corrected':
