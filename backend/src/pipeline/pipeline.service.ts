@@ -148,7 +148,7 @@ export class PipelineService {
             stage: a.stage,
             status: status.text,
             tone: status.tone,
-            chosen: decisions.some(d => d.application_id === a.id && d.decision === 'hire'),
+            chosen: decisions.filter(d => d.application_id === a.id).sort((x, y) => y.created_at.localeCompare(x.created_at))[0]?.decision === 'hire',
             allowed: STAGE_TRANSITIONS[a.stage].map(to => (to === 'manager_review' ? 'interview' : to)).filter((v, i, all) => all.indexOf(v) === i),
           };
         }),
@@ -483,18 +483,18 @@ export class PipelineService {
   // -------------------------------------------------------------------
   // Screen 17: book an interview
   // -------------------------------------------------------------------
-  /** Monday 00:00 UK time of the week that holds `day`. */
-  private weekStart(day?: unknown): Date {
-    const base = typeof day === 'string' && Number.isFinite(Date.parse(day)) ? new Date(day) : new Date();
-    const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()));
-    const dow = (d.getUTCDay() + 6) % 7;
-    d.setUTCDate(d.getUTCDate() - dow);
+  /** The first day shown: `day`, or today in the UK. A weekend moves on to Monday. */
+  private firstDay(day?: unknown): Date {
+    const given = typeof day === 'string' && Number.isFinite(Date.parse(day)) ? new Date(day).toISOString() : null;
+    const date = given?.slice(0, 10) ?? new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+    const d = new Date(`${date}T00:00:00Z`);
+    while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
     return d;
   }
 
   private static SLOTS = ['09:00', '10:00', '11:30', '14:00', '15:30'];
 
-  /** Interviewers and their free 45-minute slots for one week. */
+  /** Interviewers and their free 45-minute slots for five working days, starting today. */
   async availability(applicationId: string, week: unknown, user: AuthUser) {
     requireRole(user, 'hr');
 
@@ -503,10 +503,10 @@ export class PipelineService {
       .admin()
       .from('profiles')
       .select('id, full_name, role')
-      .in('role', ['interviewer', 'hiring_manager']);
+      .eq('role', 'interviewer');
     if (staffError) this.access.fail('Unable to load interviewers', staffError);
     const people = (staff ?? []).filter(p => !isTestAccount(p.full_name));
-    const start = this.weekStart(week);
+    const start = this.firstDay(week);
     const end = new Date(start.getTime() + 7 * 864e5);
     const { data: booked } = await this.access
       .admin()
@@ -515,7 +515,11 @@ export class PipelineService {
       .gte('interview_at', start.toISOString())
       .lt('interview_at', end.toISOString());
     const now = Date.now();
-    const days = Array.from({ length: 5 }, (_, i) => new Date(start.getTime() + i * 864e5));
+    // Seven calendar days from a weekday always hold exactly five working days.
+    const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * 864e5)).filter(
+      d => d.getUTCDay() !== 0 && d.getUTCDay() !== 6,
+    );
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
     const slotAt = (day: Date, hhmm: string) => {
       // UK time: GMT in winter, BST (UTC+1) from the last Sunday of March to the last Sunday of October.
       const [h, m] = hhmm.split(':').map(Number);
@@ -547,7 +551,7 @@ export class PipelineService {
         : null,
       days: days.map(d => ({
         date: d.toISOString().slice(0, 10),
-        label: d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
+        label: d.toISOString().slice(0, 10) === today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
         day: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
       })),
       interviewers: people.map(p => {
@@ -557,7 +561,7 @@ export class PipelineService {
             const clash = (booked ?? []).some(
               b => b.interviewer_id === p.id && b.id !== application.id && Math.abs(Date.parse(b.interview_at) - at.getTime()) < 45 * 60e3,
             );
-            return { time, at: at.toISOString(), free: !clash && at.getTime() > now };
+            return { time, at: at.toISOString(), free: !clash && at.getTime() > now, past: at.getTime() <= now };
           }),
         );
         return {
@@ -589,7 +593,7 @@ export class PipelineService {
       .eq('id', interviewerId)
       .maybeSingle();
 
-    if (!person || !['interviewer', 'hiring_manager'].includes(person.role)) throw new BadRequestException('Choose who will interview');
+    if (!person || person.role !== 'interviewer') throw new BadRequestException('Choose who will interview');
 
     const { data: clash } = await this.access
       .admin()

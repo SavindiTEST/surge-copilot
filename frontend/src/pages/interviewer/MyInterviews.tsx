@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../../lib/auth'
+import { greeting } from '../../lib/greeting'
 import { useLoad } from '../../ui'
 import { Av, Bl, Btn, Chip, Hd, Ic, PageError, PageLoading, Panel, Tile } from '../../ui/kit'
 
@@ -49,6 +51,7 @@ function untilText(iso: string, now: number) {
 /** Screen 18: the interviewer's start page. */
 export default function MyInterviews({ view = 'all' }: { view?: View }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { data, error, reload } = useLoad<InterviewRow[]>('/interviews/mine')
   const [now, setNow] = useState(() => Date.now())
 
@@ -83,7 +86,7 @@ export default function MyInterviews({ view = 'all' }: { view?: View }) {
 
   return (
     <>
-      <Hd title="My interviews" ds={new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} />
+      <Hd title={greeting(user?.full_name)} ds={`Your interviews for ${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.`} />
 
       {next ? (
         <div

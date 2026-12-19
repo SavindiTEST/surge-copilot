@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom'
+import { greeting } from '../../lib/greeting'
 import { useLoad } from '../../ui'
 import { Bar, Bl, Btn, Chip, Ic, Kpi, PageError, PageLoading, Panel, type IconName } from '../../ui/kit'
 
@@ -42,11 +43,6 @@ const LOOK: Record<string, { tone: string; icon: IconName; button: string }> = {
 
 const NUMBER_WORDS = ['Nothing', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things', 'Seven things', 'Eight things', 'Nine things']
 
-function greeting() {
-  const h = new Date().getHours()
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
-}
-
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 /** Screen 2. One start page for HR that says what needs attention first. */
@@ -71,7 +67,7 @@ export default function HrHome() {
       <div className="hd">
         <div className="grow">
           <h1>
-            {greeting()}, {data.user.first_name}
+            {greeting(data.user.first_name)}
           </h1>
           <div className="ds">{summary}</div>
         </div>

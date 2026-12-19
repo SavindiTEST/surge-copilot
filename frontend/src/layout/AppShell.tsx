@@ -266,7 +266,7 @@ const HELP: Record<string, string[]> = {
     'Generate as many tailored questions as you need, then edit or add your own.',
     'Score each criterion from 1 to 5 and save. Notes and the AI summary are optional.',
   ],
-  hiring_manager: ['Compare finalists on the same rubric. Disagreements are shown, not averaged away.', 'Record your decision with a written reason. A snapshot of what you viewed is saved.'],
+  hiring_manager: ['Compare finalists on the same rubric. You can choose more than one person, and remove them again.', 'Record your decision with a written reason. A snapshot of what you viewed is saved.'],
   management: ['See totals on speed and fairness of hiring. No person is ever shown.', 'Exports never contain personal data, and every export is logged.'],
 }
 

@@ -60,6 +60,11 @@ export class HiringController {
     return this.hiring.decisionForm(applicationId, request.user);
   }
 
+  @Post('decisions/:applicationId/remove')
+  removeChoice(@Param('applicationId', ParseUUIDPipe) applicationId: string, @Req() request: any) {
+    return this.hiring.removeChoice(applicationId, request.user);
+  }
+
   @Post('decisions/:applicationId')
   decide(
     @Param('applicationId', ParseUUIDPipe) applicationId: string,

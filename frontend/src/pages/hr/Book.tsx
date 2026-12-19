@@ -9,6 +9,7 @@ interface Slot {
   time: string
   at: string
   free: boolean
+  past?: boolean
 }
 
 interface Person {
@@ -172,7 +173,7 @@ function Book({ applicationId, choices }: { applicationId: string; choices?: Can
                   <div className="grow">
                     <div className="ttl">{p.name}</div>
                     <div className="sub">
-                      Free for {p.free} time{p.free === 1 ? '' : 's'} this week
+                      Free for {p.free} time{p.free === 1 ? '' : 's'} in these days
                     </div>
                   </div>
                   <Ck on={p.id === who} label={`Choose ${p.name}`} onChange={() => choose(p.id)} />
@@ -208,7 +209,7 @@ function Book({ applicationId, choices }: { applicationId: string; choices?: Can
                       if (!s.free)
                         return (
                           <div key={s.at} className="dash" style={{ height: 42, borderColor: '#8a5c61', color: '#dccbcd', background: '#0d0707', cursor: 'default' }}>
-                            Busy
+                            {s.past ? 'Passed' : 'Busy'}
                           </div>
                         )
                       if (s.at === slot)

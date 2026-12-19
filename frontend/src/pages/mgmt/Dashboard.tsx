@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useAuth } from '../../lib/auth'
+import { greeting } from '../../lib/greeting'
 import { useLoad } from '../../ui'
 import { Btn, Hd, Kpi, PageError, PageLoading, Panel, Select } from '../../ui/kit'
 import { ExportDialog } from '../shared/ExportDialog'
@@ -40,6 +42,7 @@ const longDay = (iso: string, year = false) =>
 
 /** Screen 35: totals on speed and fairness of hiring. No person is ever shown. */
 export default function MgmtDashboard() {
+  const { user } = useAuth()
   const [range, setRange] = useState<Range>('6m')
   const [position, setPosition] = useState('all')
   const [exporting, setExporting] = useState(false)
@@ -62,7 +65,7 @@ export default function MgmtDashboard() {
 
   return (
     <>
-      <Hd title="Hiring overview" ds={`${scope}, ${period}. Totals only, no personal data.`}>
+      <Hd title={greeting(user?.full_name)} ds={`Hiring overview: ${scope}, ${period}. Totals only, no personal data.`}>
         <Select<Range> value={range} icon="calendar" ariaLabel="Period" style={{ width: 182, height: 42 }} onChange={setRange} options={RANGES} />
         <Select
           value={position}

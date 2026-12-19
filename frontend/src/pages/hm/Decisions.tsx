@@ -1,4 +1,6 @@
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../lib/auth'
+import { greeting } from '../../lib/greeting'
 import { useLoad } from '../../ui'
 import { Av, Btn, Chip, CountUp, Hd, Ic, PageError, PageLoading, Panel } from '../../ui/kit'
 
@@ -15,11 +17,6 @@ export interface HmPosition {
 
 const NUMBER_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
 
-function greeting() {
-  const h = Number(new Date().toLocaleString('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Europe/London' }))
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
-}
-
 /** Screen 22: positions ready for the hiring manager to decide. */
 export default function Decisions() {
   const { user } = useAuth()
@@ -30,14 +27,13 @@ export default function Decisions() {
 
   const ready = data.positions.filter(p => p.ready)
   const others = data.positions.filter(p => !p.ready)
-  const first = (user?.full_name ?? '').split(' ')[0]
   const count = NUMBER_WORDS[ready.length] ?? String(ready.length)
 
   return (
     <>
       <Hd
-        title="Decisions"
-        ds={`${greeting()}${first ? `, ${first}` : ''}. ${ready.length === 0 ? 'No position is ready for you yet.' : `${count} position${ready.length === 1 ? ' is' : 's are'} ready for you.`}`}
+        title={greeting(user?.full_name)}
+        ds={ready.length === 0 ? 'No position is ready for you to decide yet.' : `${count} position${ready.length === 1 ? ' is' : 's are'} ready for your decision.`}
       />
 
       {ready.map(p => (
@@ -86,10 +82,10 @@ export default function Decisions() {
       ))}
 
       <div className="gr" style={{ gridTemplateColumns: '1fr 1fr' }}>
-        <Panel title="Not ready yet">
+        <Panel title="Other positions">
           {others.length === 0 && <div className="sub">Every position you are on is ready.</div>}
           {others.map(p => (
-            <div key={p.id} className="in" style={{ padding: '13px 15px' }}>
+            <Link key={p.id} to={`/hm/positions/${p.id}/compare`} className="in c" style={{ padding: '13px 15px' }}>
               <div className="grow">
                 <div className="ttl">{p.title}</div>
                 <div className="sub">{p.status}</div>
@@ -99,7 +95,7 @@ export default function Decisions() {
                   <i className="grow0" style={{ width: `${p.progress}%` }} />
                 </span>
               </span>
-            </div>
+            </Link>
           ))}
         </Panel>
         <Panel title="How this stays fair">

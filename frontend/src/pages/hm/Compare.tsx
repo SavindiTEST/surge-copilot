@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { errorMessage } from '../../api'
 import { useLoad, useToast } from '../../ui'
-import { Av, Bar, Btn, Dialog, Hd, Ic, Note, PageError, PageLoading, TextArea } from '../../ui/kit'
+import { Av, Bar, Btn, Dialog, Hd, Ic, Note, PageError, PageLoading, Select, TextArea } from '../../ui/kit'
 import type { HmPosition } from './Decisions'
 
 interface Column {
@@ -15,7 +15,7 @@ interface Column {
   interviewers: { id: string; name: string; initials: string }[]
   total: number
   max_total: number
-  scores: { criterion_id: string; criterion: string; by_interviewer: (number | null)[]; notes_by_interviewer: string[]; disagree: boolean }[]
+  scores: { criterion_id: string; criterion: string; by_interviewer: (number | null)[]; notes_by_interviewer: string[] }[]
   cv_evidence: { skill: string; must: boolean; strength: string; quote: string | null }[]
   unfinished: boolean
   outdated_score: boolean
@@ -25,11 +25,19 @@ interface Column {
   summary_status: string
 }
 
+interface Chosen {
+  application_id: string
+  name: string
+  can_remove: boolean
+  at_offer_stage: boolean
+}
+
 interface CompareData {
   position: { id: string; title: string; reference: string | null }
   criteria: { id: string; name: string }[]
   columns: Column[]
-  decided: { application_id: string; at: string; name: string; can_change: boolean; at_offer_stage: boolean } | null
+  /** Everyone chosen for this position; there can be more than one. */
+  chosen: Chosen[]
   /** Everyone on this position who can be compared. */
   available: { application_id: string; name: string; stage_label: string }[]
 }
@@ -74,12 +82,16 @@ export default function Compare() {
   const { data, error, loading, reload } = useLoad<CompareData>(`/hiring/positions/${id}/compare`, picked ? { ids: picked } : undefined)
   const [hover, setHover] = useState<string | null>(null)
   const [choosing, setChoosing] = useState<Column | null>(null)
+  const [removing, setRemoving] = useState<Chosen | null>(null)
   const [exporting, setExporting] = useState(false)
   const [note, setNote] = useState<OpenNote | null>(null)
   const [quotes, setQuotes] = useState<Column | null>(null)
+  // Every position this manager is on, for the switcher.
+  const { data: mine } = useLoad<{ positions: HmPosition[] }>('/hiring/overview')
 
   if (error) return <PageError message={error} onRetry={reload} />
-  if (!data) return <PageLoading />
+  // Just after switching, the previous position is still in hand until the new one arrives.
+  if (!data || data.position.id !== id) return <PageLoading />
 
   const cols = data.columns
   const interviewerCount = Math.max(0, ...cols.map(c => c.interviewers.length))
@@ -119,6 +131,9 @@ export default function Compare() {
   return (
     <>
       <Hd title="Compare candidates" ds={`${data.position.title}. Same skills list, same rubric${interviewerCount ? `, ${each}` : ''}.`}>
+        {mine && mine.positions.length > 1 && (
+          <Select value={id} onChange={v => navigate(`/hm/positions/${v}/compare`)} ariaLabel="Position" icon="work" options={mine.positions.map(p => ({ value: p.id, label: p.title }))} style={{ width: 280 }} />
+        )}
         <Btn icon="pdf" busy={exporting} onClick={() => void exportPdf()} disabled={cols.length === 0} why="No candidates to compare yet">
           Export PDF
         </Btn>
@@ -155,10 +170,9 @@ export default function Compare() {
         </div>
       )}
 
-      {data.decided && (
+      {data.chosen.length > 0 && (
         <Note tone="b" icon="checkCircle">
-          <b>{data.decided.name}</b> is the current choice for this position.{' '}
-          {data.decided.can_change ? 'You can change it to another candidate below.' : 'They have been hired, so the choice can no longer be changed.'}
+          Chosen for this position: <b>{data.chosen.map(c => c.name).join(', ')}</b>. You can choose more people or remove one below.
         </Note>
       )}
 
@@ -238,18 +252,24 @@ export default function Compare() {
             </div>
           </div>
           {cols.map(c => {
-            const chosen = data.decided?.application_id === c.application_id
-            const blocked = blockedReason(c, data.decided)
+            const chosen = data.chosen.find(x => x.application_id === c.application_id)
+            const blocked = blockedReason(c)
             return (
               <div key={c.application_id} style={CELL}>
                 {chosen ? (
-                  <Btn full kind="p" icon="checkCircle">
-                    {firstName(c.name)} chosen
-                  </Btn>
+                  <>
+                    <div className="row" style={{ justifyContent: 'center', gap: 7, marginBottom: 8, fontWeight: 600 }}>
+                      <Ic n="checkCircle" style={{ color: 'var(--g)' }} />
+                      {firstName(c.name)} is chosen
+                    </div>
+                    <Btn full icon="close" disabled={!chosen.can_remove} why="They have been hired, so they cannot be removed" onClick={() => setRemoving(chosen)}>
+                      Remove
+                    </Btn>
+                  </>
                 ) : (
                   <>
-                    <Btn full kind={!data.decided && c === cols[0] ? 'p' : ''} disabled={blocked !== null} why={blocked ?? undefined} onClick={() => setChoosing(c)}>
-                      {data.decided ? 'Change to' : 'Choose'} {firstName(c.name)}
+                    <Btn full kind="p" icon="plus" disabled={blocked !== null} why={blocked ?? undefined} onClick={() => setChoosing(c)}>
+                      Choose {firstName(c.name)}
                     </Btn>
                     {blocked && (
                       <div className="t3" style={{ marginTop: 6, fontSize: 12.5 }}>
@@ -265,7 +285,7 @@ export default function Compare() {
       )}
 
       <Note tone="b" icon="scale">
-        Shown in alphabetical order. The AI does not recommend anyone. <b>Disagree</b> marks a gap of 2 or more between interviewers.
+        Shown in alphabetical order. The AI does not recommend anyone.
       </Note>
 
       {note && (
@@ -295,13 +315,24 @@ export default function Compare() {
         <DecisionDialog
           column={choosing}
           position={data.position}
-          replacing={data.decided}
           compared={cols.map(c => c.application_id)}
           onClose={() => setChoosing(null)}
           onDone={() => {
             setChoosing(null)
-            toast(`Decision recorded for ${choosing.name}. HR has been told.`)
-            navigate('/hm')
+            toast(`${choosing.name} is chosen. HR has been told.`)
+            reload()
+          }}
+        />
+      )}
+
+      {removing && (
+        <RemoveDialog
+          chosen={removing}
+          onClose={() => setRemoving(null)}
+          onDone={() => {
+            setRemoving(null)
+            toast(`${removing.name} is no longer chosen.`)
+            reload()
           }}
         />
       )}
@@ -310,8 +341,7 @@ export default function Compare() {
 }
 
 /** Why this candidate cannot be chosen, or null when they can. */
-function blockedReason(c: Column, decided: CompareData['decided']) {
-  if (decided && !decided.can_change) return 'The choice can no longer be changed'
+function blockedReason(c: Column) {
   if (c.summary_status === 'not_interviewed') return 'Not interviewed yet'
   if (!DECIDABLE.includes(c.stage)) return 'Not at the interview stage'
   return null
@@ -353,7 +383,6 @@ interface OpenNote {
 
 /** One candidate's scores: a column per interviewer, headed by their initials. */
 function Scores({ column, hover, onHover, onNote }: { column: Column; hover: string | null; onHover: (id: string | null) => void; onNote: (note: OpenNote) => void }) {
-  const disagreements = column.scores.filter(s => s.disagree)
   return (
     <>
       <div className="row" style={{ gap: 0, marginBottom: 4 }}>
@@ -382,7 +411,7 @@ function Scores({ column, hover, onHover, onNote }: { column: Column; hover: str
               disabled={v === null}
               title={v === null ? 'No score' : `Read ${column.interviewers[i]?.name}'s note`}
               onClick={() => onNote({ candidate: column.name, interviewer: column.interviewers[i]?.name ?? 'Interviewer', criterion: s.criterion, score: v as number, text: s.notes_by_interviewer[i] ?? '' })}
-              style={{ width: 24, flex: 'none', padding: 0, background: 'none', border: 0, font: 'inherit', fontWeight: 700, textDecoration: v === null ? undefined : 'underline', cursor: v === null ? 'default' : 'pointer', color: s.disagree ? 'var(--a)' : 'inherit' }}
+              style={{ width: 24, flex: 'none', padding: 0, background: 'none', border: 0, font: 'inherit', fontWeight: 700, textDecoration: v === null ? undefined : 'underline', cursor: v === null ? 'default' : 'pointer', color: 'inherit' }}
             >
               {v ?? '—'}
             </button>
@@ -396,18 +425,46 @@ function Scores({ column, hover, onHover, onNote }: { column: Column; hover: str
           {column.total} of {column.max_total}
         </b>
       </div>
-      {disagreements.map(s => {
-        const given = s.by_interviewer.filter((v): v is number => v !== null)
-        return (
-          <div key={s.criterion_id} className="row" style={{ marginTop: 8, gap: 6, color: 'var(--a)', fontSize: 13 }}>
-            <Ic n="warning" />
-            <span>
-              Disagree on {rowLabel(s.criterion)}: {Math.max(...given)} vs {Math.min(...given)}
-            </span>
-          </div>
-        )
-      })}
     </>
+  )
+}
+
+function RemoveDialog({ chosen, onClose, onDone }: { chosen: Chosen; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await api.post(`/hiring/decisions/${chosen.application_id}/remove`)
+      onDone()
+    } catch (e) {
+      toast(errorMessage(e), true)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      icon="warning"
+      tone="a"
+      title={`Remove ${chosen.name}?`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="sp" />
+          <Btn onClick={onClose}>Keep them</Btn>
+          <Btn kind="p" busy={busy} onClick={() => void remove()}>
+            Remove
+          </Btn>
+        </>
+      }
+    >
+      <div>
+        They go back to being undecided, and you can choose them again. Any offer message not yet sent is removed.
+        {chosen.at_offer_stage && ' They are already at the offer stage, so ask HR to contact them if an offer has gone out.'}
+      </div>
+    </Dialog>
   )
 }
 
@@ -415,14 +472,12 @@ function Scores({ column, hover, onHover, onNote }: { column: Column; hover: str
 function DecisionDialog({
   column,
   position,
-  replacing,
   compared,
   onClose,
   onDone,
 }: {
   column: Column
   position: { title: string }
-  replacing: CompareData['decided']
   compared: string[]
   onClose: () => void
   onDone: () => void
@@ -442,7 +497,6 @@ function DecisionDialog({
         main_reason: reason,
         rationale: words.trim(),
         snapshot: { compared },
-        replaces: replacing?.application_id,
       })
       onDone()
     } catch (e) {
@@ -456,7 +510,7 @@ function DecisionDialog({
       width={550}
       icon="gavel"
       tone="red"
-      title={replacing ? `Change the choice to ${column.name}?` : `Choose ${column.name} for this position?`}
+      title={`Choose ${column.name} for this position?`}
       sub={position.title}
       onClose={onClose}
       footer={
@@ -464,17 +518,11 @@ function DecisionDialog({
           <span className="sp" />
           <Btn onClick={onClose}>Back to comparison</Btn>
           <Btn kind="p" disabled={!ok} why="Write the reason in your own words first" busy={busy} onClick={() => void confirm()}>
-            {replacing ? 'Confirm change' : 'Confirm decision'}
+            Confirm decision
           </Btn>
         </>
       }
     >
-      {replacing && (
-        <Note tone="a" icon="warning">
-          This replaces {replacing.name}, who is put on hold. Their earlier decision stays in the history, and any offer message not yet recorded as told is removed.
-          {replacing.at_offer_stage && ` ${replacing.name} is already at the offer stage, so ask HR to contact them if an offer has gone out.`}
-        </Note>
-      )}
       <div className="row">
         <div className="in grow" style={{ display: 'block' }}>
           <div className="sub">CV score</div>
