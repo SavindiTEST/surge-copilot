@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as os from 'os';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 import { createCanvas } from '@napi-rs/canvas';
 import { createWorker } from 'tesseract.js';
 import { ON_VERCEL } from '../common/runtime';
@@ -8,6 +9,36 @@ import { ON_VERCEL } from '../common/runtime';
 // The OCR language file is downloaded once and cached. On Vercel only the
 // temp folder is writable.
 const OCR_CACHE = ON_VERCEL ? { cachePath: os.tmpdir() } : {};
+
+// The PDF reader ships only as ES modules. TypeScript turns a plain
+// `await import()` into require(), which the live host (Vercel) refuses, so a
+// real import() is kept here.
+const realImport = new Function('url', 'return import(url)') as (url: string) => Promise<unknown>;
+
+async function loadPdfjs() {
+  const load = (file: string) => realImport(pathToFileURL(file).href);
+
+  // Handing the reader its helper file here stops it looking for the file in a
+  // way the host cannot follow. require.resolve tells the host to ship both.
+  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = await load(
+    require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs'),
+  );
+
+  return (await load(require.resolve('pdfjs-dist/legacy/build/pdf.mjs'))) as typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+}
+
+/** The address in a "mailto:" link, if that is what the link is. */
+function mailtoAddress(url: unknown): string | null {
+  const match = typeof url === 'string' ? url.match(/^mailto:([^?]+)/i) : null;
+
+  if (!match) return null;
+
+  try {
+    return decodeURIComponent(match[1]).trim();
+  } catch {
+    return match[1].trim();
+  }
+}
 
 /**
  * HR-05 hidden-text defence and text extraction.
@@ -46,6 +77,8 @@ export interface CvAnalysis {
   ocrUsed: boolean;
   ocrConfidence: number | null;
   pageCount: number;
+  /** Addresses that are not in the body text: email links and Word page headers. */
+  otherEmails?: string[];
 }
 
 /** Problems a person must look at (password-protected, unreadable...). */
@@ -181,7 +214,7 @@ export class CvAnalysisService {
   // PDF
   // -------------------------------------------------------------------
   private async analysePdf(buffer: Buffer, onOcrProgress?: (percent: number) => void): Promise<CvAnalysis> {
-    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdfjs = await loadPdfjs();
     const base = path.dirname(require.resolve('pdfjs-dist/package.json'));
     // pdfjs requires trailing forward slashes for factory URLs even on Windows.
     const dirUrl = (sub: string) => `${path.join(base, sub).replace(/\\/g, '/').replace(/\/+$/, '')}/`;
@@ -216,6 +249,7 @@ export class CvAnalysisService {
 
     const pages: AnalysedPage[] = [];
     const hiddenRuns: HiddenRun[] = [];
+    const otherEmails: string[] = [];
     let zeroWidthCount = 0;
     let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
     const confidences: number[] = [];
@@ -249,6 +283,14 @@ export class CvAnalysisService {
           pixels = context.getImageData(0, 0, width, height).data;
         } catch {
           pixels = null;
+        }
+
+        // Many CVs show an icon or the word "Email" and keep the address in the link.
+        for (const link of await page.getAnnotations().catch(() => [])) {
+          const { url, unsafeUrl } = link as { url?: string; unsafeUrl?: string };
+          const address = mailtoAddress(url ?? unsafeUrl);
+
+          if (address) otherEmails.push(address);
         }
 
         const content = await page.getTextContent();
@@ -475,7 +517,7 @@ export class CvAnalysisService {
         ? Math.round(confidences.reduce((a, b) => a + b, 0) / confidences.length)
         : null;
 
-    return this.finish(
+    const analysis = this.finish(
       ocrPages > 0 && ocrPages === pdf.numPages ? 'scan' : 'pdf',
       pages,
       hiddenRuns,
@@ -483,6 +525,8 @@ export class CvAnalysisService {
       { used: ocrPages > 0, confidence: ocrConfidence },
       pdf.numPages,
     );
+
+    return { ...analysis, otherEmails };
   }
 
   // -------------------------------------------------------------------
@@ -583,7 +627,7 @@ export class CvAnalysisService {
       run.words = words(run.text);
     }
 
-    return this.finish(
+    const analysis = this.finish(
       'docx',
       [{ page: null, lines }],
       hiddenRuns,
@@ -591,6 +635,29 @@ export class CvAnalysisService {
       { used: false, confidence: null },
       1,
     );
+
+    // Word CVs often keep the contact line in the page header, or only as a link.
+    const zip = await JSZip.loadAsync(buffer);
+    const otherEmails: string[] = [];
+
+    for (const part of zip.file(/^word\/header\d*\.xml$/)) {
+      const header: string = await part.async('string');
+      const text = decodeXml(header.replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, ''));
+
+      otherEmails.push(...(text.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi) ?? []));
+    }
+
+    for (const part of zip.file(/^word\/_rels\/.*\.rels$/)) {
+      const rels: string = await part.async('string');
+
+      for (const [, target] of rels.matchAll(/Target="(mailto:[^"]+)"/gi)) {
+        const address = mailtoAddress(decodeXml(target));
+
+        if (address) otherEmails.push(address);
+      }
+    }
+
+    return { ...analysis, otherEmails };
   }
 
   // -------------------------------------------------------------------

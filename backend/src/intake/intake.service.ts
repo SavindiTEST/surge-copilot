@@ -60,6 +60,22 @@ export interface ScanFinding {
   excerpt: string | null;
 }
 
+const ADDRESS = /[A-Z0-9._%+-]+@[A-Z0-9-]+(\.[A-Z0-9-]+)*\.[A-Z]{2,}/i;
+
+/**
+ * The candidate's email address. The first one in the text is their own
+ * (referees come further down); then a link or page header; then one written
+ * with a space beside the @.
+ */
+export function findEmail(text: string, otherEmails: string[] = []): string | null {
+  const found =
+    text.match(ADDRESS)?.[0] ??
+    otherEmails.map(e => e.match(ADDRESS)?.[0]).find(Boolean) ??
+    text.replace(/(\S) ?@ ?(?=\S)/g, '$1@').match(ADDRESS)?.[0];
+
+  return found?.toLowerCase() ?? null;
+}
+
 /** Guess a display name from a file name such as "Olivia_Bennett_CV.pdf". */
 export function nameFromFile(fileName: string): string {
   const base = fileName
@@ -762,12 +778,12 @@ export class IntakeService implements OnModuleInit, OnModuleDestroy {
     this.validateFile(file);
 
     try {
-      const { visibleText } = await this.analysis.analyse(file.buffer, file.originalname);
-      // The first address is the candidate's own; referees come further down.
-      const email = visibleText.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(\.[A-Z0-9-]+)*\.[A-Z]{2,}/i)?.[0];
+      const { visibleText, otherEmails } = await this.analysis.analyse(file.buffer, file.originalname);
 
-      return { email: email?.toLowerCase() ?? null };
-    } catch {
+      return { email: findEmail(visibleText, otherEmails) };
+    } catch (error) {
+      // HR can still type the address; the reason is kept in the server log.
+      console.warn(`Could not read a CV for its email: ${(error as Error).message}`);
       return { email: null };
     }
   }

@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { SupabaseService } from './supabase/supabase.service';
+import { cvReaderCheck } from './intake/cv-reader-check';
 
 @Controller()
 export class AppController {
@@ -19,6 +20,15 @@ export class AppController {
       sprint: 'Sprint 1.2',
       status: 'Backend running',
     };
+  }
+
+  @Get('cv-reader-health')
+  async checkCvReader() {
+    const result = await cvReaderCheck();
+
+    if (!result.ok) throw new ServiceUnavailableException(`The CV reader failed: ${result.reason}`);
+
+    return result;
   }
 
   @Get('health')
