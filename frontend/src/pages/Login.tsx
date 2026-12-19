@@ -4,13 +4,13 @@ import { HOME_BY_ROLE, errorMessage, type Role } from '../api'
 import logo from '../assets/surge-logo.png'
 import { useAuth } from '../lib/auth'
 import { IDLE_FLAG, IDLE_MINUTES } from '../lib/idle'
-import { Btn, Ck, Ic, Note, Seg, type IconName } from '../ui/kit'
+import { Btn, Ck, Ic, Note, Seg } from '../ui/kit'
 
-const ROLES: { value: Role; label: string; flex: number; lands: string; icon: IconName }[] = [
-  { value: 'hr', label: 'HR', flex: 1, lands: 'Home: positions and actions', icon: 'home' },
-  { value: 'interviewer', label: 'Interviewer', flex: 1, lands: 'My interviews', icon: 'calendar' },
-  { value: 'hiring_manager', label: 'Hiring manager', flex: 1.35, lands: 'Decisions', icon: 'gavel' },
-  { value: 'management', label: 'Management', flex: 1.1, lands: 'Overview', icon: 'barChart' },
+const ROLES: { value: Role; label: string; flex: number }[] = [
+  { value: 'hr', label: 'HR', flex: 1 },
+  { value: 'interviewer', label: 'Interviewer', flex: 1 },
+  { value: 'hiring_manager', label: 'Hiring manager', flex: 1.35 },
+  { value: 'management', label: 'Management', flex: 1.1 },
 ]
 
 /** Screen 1. One front door for all staff; the chosen role decides the first page and the menu. */
@@ -35,7 +35,6 @@ export default function Login() {
 
   if (user && !busy) return <Navigate to={HOME_BY_ROLE[user.role]} replace />
 
-  const current = ROLES.find(r => r.value === role) ?? ROLES[0]
   const checkEmail = (value = email) => {
     const ok = !value.trim() || /^\S+@surge\.global$/i.test(value.trim())
     setEmailError(ok ? '' : 'Use your @surge.global work email')
@@ -76,7 +75,11 @@ export default function Login() {
       <main className="li-box">
         <section className="li-hero">
           <img src={logo} alt="Surge" className="li-logo" />
-          <div className="li-name">HireLens hiring copilot</div>
+          <div className="li-name">
+            <b>HireLens</b> <span>hiring</span> <span>copilot</span>
+          </div>
+          <span className="li-rule" aria-hidden="true" />
+          <p className="li-about">Surge’s hiring workspace. Review CVs, plan interviews and record decisions in one place.</p>
         </section>
         <form className={`li-card fade-up${busy === 'done' ? ' leaving' : ''}`} onSubmit={submit} noValidate>
           <h1>Sign in</h1>
@@ -166,10 +169,6 @@ export default function Login() {
           <Btn kind="p" full type="submit" arrow={busy ? undefined : true} busy={busy === 'spin'} busyLabel="Signing in" icon={busy === 'done' ? 'check' : undefined}>
             {busy === 'done' ? 'Signed in' : 'Sign in'}
           </Btn>
-          <p key={role} className="li-lands fade-in">
-            <Ic n={current.icon} />
-            You will land on {current.lands}
-          </p>
         </form>
       </main>
       <footer className="li-foot">Internal recruitment platform · candidates do not have accounts</footer>
