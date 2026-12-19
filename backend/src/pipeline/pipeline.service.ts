@@ -494,6 +494,141 @@ export class PipelineService {
 
   private static SLOTS = ['09:00', '10:00', '11:30', '14:00', '15:30'];
 
+  /** A UK clock time on a date: GMT in winter, BST (UTC+1) from the last Sunday of March to the last Sunday of October. */
+  private static ukTime(date: string, hhmm: string): Date {
+    const utc = new Date(`${date}T${hhmm}:00Z`);
+    const y = utc.getUTCFullYear();
+    const lastSunday = (month: number) => {
+      const d = new Date(Date.UTC(y, month + 1, 0));
+      d.setUTCDate(d.getUTCDate() - d.getUTCDay());
+      return d.getTime();
+    };
+    const bst = utc.getTime() >= lastSunday(2) + 3600e3 && utc.getTime() < lastSunday(9) + 3600e3;
+    return new Date(utc.getTime() - (bst ? 3600e3 : 0));
+  }
+
+  /** Ten working days starting today: what the interviewer can fill in. */
+  private openDates(): string[] {
+    const start = this.firstDay().getTime();
+
+    return Array.from({ length: 14 }, (_, i) => new Date(start + i * DAY_MS))
+      .filter(d => d.getUTCDay() !== 0 && d.getUTCDay() !== 6)
+      .map(d => d.toISOString().slice(0, 10));
+  }
+
+  private dayName(date: string) {
+    const d = new Date(`${date}T00:00:00Z`);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+
+    return {
+      date,
+      label: date === today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
+      day: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+    };
+  }
+
+  /** The ticked times as "person date time", or null while the table has not been created. */
+  private async sharedTimes(interviewerIds: string[], from: string, to: string): Promise<Set<string> | null> {
+    const { data, error } = await this.access
+      .admin()
+      .from('interviewer_availability')
+      .select('interviewer_id, day, slot')
+      .in('interviewer_id', interviewerIds)
+      .gte('day', from)
+      .lte('day', to);
+
+    if (error) {
+      if (['42P01', 'PGRST205'].includes(error.code)) return null;
+      this.access.fail('Unable to load free times', error);
+    }
+
+    return new Set((data ?? []).map(r => `${r.interviewer_id} ${r.day} ${r.slot}`));
+  }
+
+  /** The interviewer's own page: what is ticked, what is booked, and what they ticked a week earlier. */
+  async myAvailability(user: AuthUser) {
+    requireRole(user, 'interviewer');
+
+    const dates = this.openDates();
+    const weekBefore = (date: string) => new Date(Date.parse(date) - 7 * DAY_MS).toISOString().slice(0, 10);
+    const shared = await this.sharedTimes([user.id], weekBefore(dates[0]), dates[dates.length - 1]);
+    const { data: booked } = await this.access
+      .admin()
+      .from('applications')
+      .select('interview_at')
+      .eq('interviewer_id', user.id)
+      .gte('interview_at', `${dates[0]}T00:00:00.000Z`)
+      .lte('interview_at', `${dates[dates.length - 1]}T23:59:59.999Z`);
+    const now = Date.now();
+    const ticked = (date: string, time: string) => shared?.has(`${user.id} ${date} ${time}`) ?? false;
+
+    return {
+      ready: shared !== null,
+      days: dates.map(date => ({
+        ...this.dayName(date),
+        last_week: PipelineService.SLOTS.filter(time => ticked(weekBefore(date), time)),
+        times: PipelineService.SLOTS.map(time => {
+          const at = PipelineService.ukTime(date, time).getTime();
+
+          return {
+            time,
+            on: ticked(date, time),
+            past: at <= now,
+            booked: (booked ?? []).some(b => Math.abs(Date.parse(b.interview_at) - at) < 45 * 60e3),
+          };
+        }),
+      })),
+    };
+  }
+
+  async saveAvailability(body: { days?: unknown }, user: AuthUser) {
+    requireRole(user, 'interviewer');
+
+    const dates = this.openDates();
+
+    if (!Array.isArray(body.days)) throw new BadRequestException('Nothing to save');
+
+    const wanted = new Map<string, string[]>();
+
+    for (const d of body.days as { date?: unknown; times?: unknown }[]) {
+      if (typeof d?.date !== 'string' || !dates.includes(d.date) || !Array.isArray(d.times) || d.times.some(t => !PipelineService.SLOTS.includes(t as string))) {
+        throw new BadRequestException('Reload the page and try again');
+      }
+
+      wanted.set(d.date, d.times as string[]);
+    }
+
+    const shared = await this.sharedTimes([user.id], dates[0], dates[dates.length - 1]);
+
+    if (!shared) throw new BadRequestException('Free times are not set up in the database yet');
+
+    const add: { interviewer_id: string; day: string; slot: string }[] = [];
+    const remove: { day: string; slots: string[] }[] = [];
+    const now = Date.now();
+
+    for (const [day, times] of wanted) {
+      // Times that have passed are left as they were.
+      const open = PipelineService.SLOTS.filter(time => PipelineService.ukTime(day, time).getTime() > now);
+      const had = (time: string) => shared.has(`${user.id} ${day} ${time}`);
+      const gone = open.filter(time => had(time) && !times.includes(time));
+
+      add.push(...open.filter(time => !had(time) && times.includes(time)).map(slot => ({ interviewer_id: user.id, day, slot })));
+      if (gone.length) remove.push({ day, slots: gone });
+    }
+
+    if (add.length) {
+      const { error } = await this.access.admin().from('interviewer_availability').insert(add);
+      if (error) this.access.fail('Unable to save your availability', error);
+    }
+
+    for (const { day, slots } of remove) {
+      const { error } = await this.access.admin().from('interviewer_availability').delete().eq('interviewer_id', user.id).eq('day', day).in('slot', slots);
+      if (error) this.access.fail('Unable to save your availability', error);
+    }
+
+    return { message: 'Your availability is saved' };
+  }
+
   /** Interviewers and their free 45-minute slots for five working days, starting today. */
   async availability(applicationId: string, week: unknown, user: AuthUser) {
     requireRole(user, 'hr');
@@ -519,20 +654,8 @@ export class PipelineService {
     const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * 864e5)).filter(
       d => d.getUTCDay() !== 0 && d.getUTCDay() !== 6,
     );
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
-    const slotAt = (day: Date, hhmm: string) => {
-      // UK time: GMT in winter, BST (UTC+1) from the last Sunday of March to the last Sunday of October.
-      const [h, m] = hhmm.split(':').map(Number);
-      const utc = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), h, m));
-      const y = day.getUTCFullYear();
-      const lastSunday = (month: number) => {
-        const d = new Date(Date.UTC(y, month + 1, 0));
-        d.setUTCDate(d.getUTCDate() - d.getUTCDay());
-        return d.getTime();
-      };
-      const bst = utc.getTime() >= lastSunday(2) + 3600e3 && utc.getTime() < lastSunday(9) + 3600e3;
-      return new Date(utc.getTime() - (bst ? 3600e3 : 0));
-    };
+    const dates = days.map(d => d.toISOString().slice(0, 10));
+    const shared = await this.sharedTimes(people.map(p => p.id), dates[0], dates[dates.length - 1]);
 
     const candidate = await this.access.candidateForApplication(application);
 
@@ -549,19 +672,19 @@ export class PipelineService {
             invite: this.invitation(candidate?.full_name, position.title, application.interview_at),
           }
         : null,
-      days: days.map(d => ({
-        date: d.toISOString().slice(0, 10),
-        label: d.toISOString().slice(0, 10) === today ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }),
-        day: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
-      })),
+      days: dates.map(date => this.dayName(date)),
       interviewers: people.map(p => {
-        const slots = days.map(d =>
+        let shares = shared === null;
+        const slots = dates.map(date =>
           PipelineService.SLOTS.map(time => {
-            const at = slotAt(d, time);
+            const at = PipelineService.ukTime(date, time);
             const clash = (booked ?? []).some(
               b => b.interviewer_id === p.id && b.id !== application.id && Math.abs(Date.parse(b.interview_at) - at.getTime()) < 45 * 60e3,
             );
-            return { time, at: at.toISOString(), free: !clash && at.getTime() > now, past: at.getTime() <= now };
+            const past = at.getTime() <= now;
+            const ticked = shared ? shared.has(`${p.id} ${date} ${time}`) : true;
+            if (ticked && !past) shares = true;
+            return { time, at: at.toISOString(), free: ticked && !clash && !past, booked: clash, past };
           }),
         );
         return {
@@ -569,6 +692,7 @@ export class PipelineService {
           name: p.full_name,
           role: p.role,
           free: slots.flat().filter(s => s.free).length,
+          has_times: shares,
           slots,
         };
       }),
@@ -605,6 +729,19 @@ export class PipelineService {
       .neq('id', application.id);
 
     if (clash?.length) throw new BadRequestException(`${person.full_name} is busy then. Pick another time`);
+
+    // Only a time the interviewer ticked, unless this is the booking they already have.
+    const unchanged = application.interviewer_id === interviewerId && Date.parse(application.interview_at ?? '') === at;
+
+    if (!unchanged) {
+      const date = new Date(at).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+      const time = new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/London' });
+      const shared = await this.sharedTimes([interviewerId], date, date);
+
+      if (shared && !shared.has(`${interviewerId} ${date} ${time}`)) {
+        throw new BadRequestException(`${person.full_name} is not available then. Pick another time`);
+      }
+    }
 
     // The interviewer must be on the position's panel to see the pack and score sheet.
     if (person.role === 'interviewer') {

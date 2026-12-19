@@ -33,6 +33,7 @@ import Skills from './pages/hr/Skills'
 
 
 import MyInterviews from './pages/interviewer/MyInterviews'
+import Availability from './pages/interviewer/Availability'
 import QuestionPack from './pages/interviewer/QuestionPack'
 import Scorecard from './pages/interviewer/Scorecard'
 import Summary from './pages/interviewer/Summary'
@@ -152,6 +153,7 @@ export default function App() {
 
         {/* Interviewer */}
         <Route path="/interviews" element={interviewer(<MyInterviews />)} />
+        <Route path="/interviews/availability" element={interviewer(<Availability />)} />
         <Route path="/interviews/packs" element={interviewer(<MyInterviews key="packs" view="packs" />)} />
         <Route path="/interviews/scorecards" element={interviewer(<MyInterviews key="scorecards" view="scorecards" />)} />
         <Route path="/interviews/summaries" element={interviewer(<MyInterviews key="summaries" view="summaries" />)} />

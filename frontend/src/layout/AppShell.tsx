@@ -56,6 +56,7 @@ function menu(role: string, c: Counts): (NavItem | 'divider' | string)[] {
   if (role === 'interviewer') {
     return [
       { to: '/interviews', label: 'My interviews', icon: 'calendar', count: c.interviews, exact: true },
+      { to: '/interviews/availability', label: 'My availability', icon: 'eventCheck' },
       { to: '/interviews/packs', label: 'Question packs', icon: 'checklist', match: /^\/interviews\/[^/]+\/pack$/ },
       { to: '/interviews/scorecards', label: 'Score sheets', icon: 'edit', count: c.scorecards, match: /^\/interviews\/[^/]+\/(scorecard|summary)$/ },
     ]
@@ -262,6 +263,7 @@ const HELP: Record<string, string[]> = {
     'HireLens emails nobody. You pass each message on yourself and confirm it here.',
   ],
   interviewer: [
+    'Tick the times you are free under My availability. HR can only book those.',
     'Open the question pack for your next interview. Gap questions are aimed at what the CV is missing.',
     'Generate as many tailored questions as you need, then edit or add your own.',
     'Score each criterion from 1 to 5 and save. Notes and the AI summary are optional.',

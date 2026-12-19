@@ -1,4 +1,4 @@
-import { Query, Controller, Get, Post, Patch, Body, Param, Req, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Query, Controller, Get, Post, Put, Patch, Body, Param, Req, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { BadRequestException } from '@nestjs/common';
 import { PipelineService, CLOSE_REASON_LABELS } from './pipeline.service';
@@ -48,6 +48,16 @@ export class PipelineController {
     const draft = await this.messages.autoDraft(applicationId, 'offer', request.user.id);
 
     return { message_id: draft.id };
+  }
+
+  @Get('my-availability')
+  myAvailability(@Req() request: any) {
+    return this.pipeline.myAvailability(request.user);
+  }
+
+  @Put('my-availability')
+  saveAvailability(@Body() body: { days?: unknown }, @Req() request: any) {
+    return this.pipeline.saveAvailability(body ?? {}, request.user);
   }
 
   @Get('positions/:positionId')

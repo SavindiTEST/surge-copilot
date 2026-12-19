@@ -10,6 +10,7 @@ interface Slot {
   at: string
   free: boolean
   past?: boolean
+  booked?: boolean
 }
 
 interface Person {
@@ -17,6 +18,7 @@ interface Person {
   name: string
   role: string
   free: number
+  has_times?: boolean
   slots: Slot[][]
 }
 
@@ -173,7 +175,7 @@ function Book({ applicationId, choices }: { applicationId: string; choices?: Can
                   <div className="grow">
                     <div className="ttl">{p.name}</div>
                     <div className="sub">
-                      Free for {p.free} time{p.free === 1 ? '' : 's'} in these days
+                      {p.has_times === false ? 'Has not shared any free times yet' : `Free for ${p.free} time${p.free === 1 ? '' : 's'} in these days`}
                     </div>
                   </div>
                   <Ck on={p.id === who} label={`Choose ${p.name}`} onChange={() => choose(p.id)} />
@@ -208,8 +210,8 @@ function Book({ applicationId, choices }: { applicationId: string; choices?: Can
                       if (!s) return <div key={`${row}-${col}`} />
                       if (!s.free)
                         return (
-                          <div key={s.at} className="dash" style={{ height: 42, borderColor: '#8a5c61', color: '#dccbcd', background: '#0d0707', cursor: 'default' }}>
-                            {s.past ? 'Passed' : 'Busy'}
+                          <div key={s.at} className="dash" style={{ height: 42, borderColor: '#8a5c61', color: '#dccbcd', background: '#0d0707', cursor: 'default', fontSize: 13 }}>
+                            {s.past ? 'Passed' : s.booked ? 'Booked' : 'Not available'}
                           </div>
                         )
                       if (s.at === slot)
