@@ -200,7 +200,7 @@ export function Kpi({ k, n, d, icon, tone = 'n' }: { k: ReactNode; n: ReactNode;
     <div className="kpi">
       <div>
         <div className="k">{k}</div>
-        <div className="n">{n}</div>
+        <div className="n">{typeof n === 'number' ? <CountUp value={n} /> : n}</div>
         {d !== undefined && <div className="d">{d}</div>}
       </div>
       {icon && (

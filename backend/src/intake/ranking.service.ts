@@ -19,6 +19,17 @@ export class RankingService {
     private readonly pipeline: PipelineService,
   ) {}
 
+  async unshortlist(positionId: string, applicationId: unknown, user: AuthUser) {
+    requireRole(user, 'hr');
+
+    const position = await this.access.assertPositionAccess(positionId, user, { hrOwner: true });
+    const application = (await this.access.applicationsForPositions([position.id])).find(a => a.id === applicationId);
+
+    if (!application) throw new BadRequestException('That candidate does not belong to this position');
+
+    return this.pipeline.removeFromShortlist(application, user);
+  }
+
   async ranking(positionId: string, user: AuthUser) {
     const strongest = (
       snapshot: { results: { requirement_id: string; strength: string; quote: string | null }[] },
@@ -100,9 +111,9 @@ export class RankingService {
         document_id: snapshot.document?.id ?? null,
         stage: application.stage,
         stage_label: stageLabel(application.stage),
-        can_shortlist:
-          ['applied', 'screened'].includes(application.stage) &&
-          Boolean(application.notice_accepted_at && application.ai_consent),
+        // Anyone not yet shortlisted can be ticked. Without recorded consent, HR confirms it first.
+        can_shortlist: ['applied', 'screened'].includes(application.stage),
+        needs_consent: !(application.notice_accepted_at && application.ai_consent),
       };
     });
 

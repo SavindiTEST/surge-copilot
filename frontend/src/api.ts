@@ -28,6 +28,20 @@ interface StoredSession {
 
 const KEY = 'hirelens_session'
 
+/**
+ * Pages already loaded, so going back to one shows it at once while it is
+ * fetched again. Kept in memory only, and emptied after any change or sign-out.
+ */
+export const pageCache = {
+  entries: new Map<string, unknown>(),
+  /** Goes up on every clear, so an answer asked for before a change is not kept. */
+  version: 0,
+  clear() {
+    this.entries.clear()
+    this.version += 1
+  },
+}
+
 /** "Keep me signed in" uses localStorage; otherwise the tab's sessionStorage. */
 export const session = {
   get(): StoredSession | null {
@@ -53,6 +67,7 @@ export const session = {
     if (current) this.save({ ...current, user })
   },
   clear() {
+    pageCache.clear()
     localStorage.removeItem(KEY)
     sessionStorage.removeItem(KEY)
   },
@@ -78,7 +93,11 @@ export const UPLOAD_BATCH_FILES = API_ORIGIN ? 5 : 25
 
 const api = axios.create({ baseURL: API_BASE, timeout: 180000 })
 
+const changesData = (method?: string) => Boolean(method) && method!.toLowerCase() !== 'get'
+
 api.interceptors.request.use(config => {
+  if (changesData(config.method)) pageCache.clear()
+
   const current = session.get()
 
   if (current?.access_token && !config.headers.Authorization) {
@@ -107,9 +126,15 @@ async function refreshToken(): Promise<string | null> {
 }
 
 api.interceptors.response.use(
-  response => response,
+  response => {
+    if (changesData(response.config.method)) pageCache.clear()
+
+    return response
+  },
   async (error: AxiosError) => {
     const config = error.config as (InternalAxiosRequestConfig & { _retried?: boolean }) | undefined
+
+    if (changesData(config?.method)) pageCache.clear()
 
     if (error.response?.status === 401 && config && !config._retried && !config.url?.startsWith('/auth/')) {
       config._retried = true

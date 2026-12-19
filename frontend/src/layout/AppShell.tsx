@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import api from '../api'
-import logo from '../assets/surge-wordmark.png'
+import logo from '../assets/surge-logo.png'
 import { useAuth } from '../lib/auth'
 import { Av, Dialog, Ic, Note, type IconName } from '../ui/kit'
 
@@ -304,6 +304,14 @@ export default function AppShell() {
   const [help, setHelp] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
+  const nav = useRef<HTMLElement>(null)
+  const [mark, setMark] = useState<{ top: number; height: number } | null>(null)
+
+  // Where the current menu item sits, so one highlight can slide to it.
+  useLayoutEffect(() => {
+    const on = nav.current?.querySelector<HTMLElement>('.nv.on')
+    setMark(on ? { top: on.offsetTop, height: on.offsetHeight } : null)
+  }, [location.pathname, counts, user?.role])
 
   useEffect(() => {
     api
@@ -323,7 +331,8 @@ export default function AppShell() {
   return (
     <div className="app">
       <div className="scr">
-        <nav className="side" aria-label="Main">
+        <nav className="side" aria-label="Main" ref={nav}>
+          {mark && <span className="nv-mark" aria-hidden="true" style={{ transform: `translateY(${mark.top}px)`, height: mark.height }} />}
           <img src={logo} className="lg" alt="Surge" />
           <div className="hn">HireLens hiring copilot</div>
           {items.map((item, i) =>

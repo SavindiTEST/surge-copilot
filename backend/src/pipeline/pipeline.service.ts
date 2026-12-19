@@ -7,7 +7,7 @@ import { AccessService, ApplicationRow } from '../common/access.service';
 import { AuditService } from '../common/audit.service';
 import { SettingsService } from '../common/settings.service';
 import { ProfilesService } from '../intake/profiles.service';
-import { AuthUser, initials, requireRole } from '../common/roles';
+import { AuthUser, initials, requireRole, isTestAccount } from '../common/roles';
 import {
   isStage,
   POST_SHORTLIST_STAGES,
@@ -317,6 +317,46 @@ export class PipelineService {
     return this.applyMove(application, toStage, reason, user);
   }
 
+  /**
+   * HR changed their mind: a shortlisted candidate goes back to the ones waiting
+   * to be picked. Only possible before the interview stage.
+   */
+  async removeFromShortlist(application: ApplicationRow, user: AuthUser) {
+    if (application.stage !== 'shortlisted') {
+      throw new BadRequestException(`This candidate is in ${STAGE_LABELS[application.stage]}, so they cannot be removed from the shortlist here`);
+    }
+
+    const now = new Date().toISOString();
+    const { data, error } = await this.access
+      .admin()
+      .from('applications')
+      .update({ stage: 'screened', status: 'under_review', stage_updated_at: now, updated_at: now, interview_at: null, interviewer_id: null })
+      .eq('id', application.id)
+      .eq('stage', 'shortlisted')
+      .select('id')
+      .maybeSingle();
+
+    if (error) this.access.fail('Unable to update the stage');
+
+    if (!data) {
+      throw new ConflictException('This candidate was moved by someone else. Refresh and try again.');
+    }
+
+    await this.recordHistory(application.id, 'shortlisted', 'screened', 'Removed from the shortlist', user.id);
+
+    const candidate = await this.access.candidateForApplication(application);
+
+    await this.audit.log(user.id, 'stage_changed', 'application', application.id, {
+      position_id: application.position_id,
+      candidate_code: candidate?.code,
+      from_stage: 'shortlisted',
+      to_stage: 'screened',
+      reason: 'Removed from the shortlist',
+    });
+
+    return { message: 'Removed from the shortlist' };
+  }
+
   async applyMove(application: ApplicationRow, toStage: Stage, reason: unknown, user: AuthUser) {
     const fromStage = application.stage;
 
@@ -465,7 +505,7 @@ export class PipelineService {
       .select('id, full_name, role')
       .in('role', ['interviewer', 'hiring_manager']);
     if (staffError) this.access.fail('Unable to load interviewers', staffError);
-    const people = staff ?? [];
+    const people = (staff ?? []).filter(p => !isTestAccount(p.full_name));
     const start = this.weekStart(week);
     const end = new Date(start.getTime() + 7 * 864e5);
     const { data: booked } = await this.access

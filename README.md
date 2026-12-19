@@ -112,7 +112,7 @@ Choose the tab that matches the account's role and use an `@surge.global` email.
 | HR-01 | Create a position and generate requirements |
 | HR-02 | Approve the skills list |
 | HR-11 | Candidate consent for AI use: source, optional proof file, Confirmed / Pending / Withdrawn |
-| HR-10 | Bulk CV upload (candidate email is required) |
+| HR-10 | Bulk CV upload (each email is filled in from the CV; HR types it only if none is found) |
 | HR-05 | Hidden-text defence |
 | HR-03 | Structured profile and scoring with evidence |
 | HR-06 | Blind screening |

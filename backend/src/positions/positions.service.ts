@@ -12,7 +12,7 @@ import {
   padNumber,
 } from "../common/access.service";
 import { AuditService } from "../common/audit.service";
-import { AuthUser, initials, isUuid, requireRole } from "../common/roles";
+import { AuthUser, initials, isUuid, requireRole, isTestAccount } from "../common/roles";
 import { HireLensAiService } from "../ai/hirelens-ai.service";
 import { IntakeService } from "../intake/intake.service";
 import { SettingsService } from "../common/settings.service";
@@ -201,7 +201,8 @@ export class PositionsService {
         const hm = assignments.find(
           (a) =>
             a.position_id === position.id &&
-            a.assignment_role === "hiring_manager",
+            a.assignment_role === "hiring_manager" &&
+            !isTestAccount(names.get(a.user_id)?.full_name),
         );
 
         let stage: {
@@ -301,15 +302,18 @@ export class PositionsService {
       hiringManager: true,
       management: true,
     });
-    const { data: assignments } = await this.access
+    const { data: all } = await this.access
       .admin()
       .from("position_assignments")
       .select("id, user_id, assignment_role")
       .eq("position_id", positionId);
     const names = await this.access.getProfileNames(
-      (assignments ?? []).map((a) => a.user_id),
+      (all ?? []).map((a) => a.user_id),
     );
-    const hm = (assignments ?? []).find(
+    const assignments = (all ?? []).filter(
+      (a) => !isTestAccount(names.get(a.user_id)?.full_name),
+    );
+    const hm = assignments.find(
       (a) => a.assignment_role === "hiring_manager",
     );
 
@@ -322,7 +326,7 @@ export class PositionsService {
             initials: initials(names.get(hm.user_id)?.full_name),
           }
         : null,
-      interviewers: (assignments ?? [])
+      interviewers: assignments
         .filter((a) => a.assignment_role === "interviewer")
         .map((a) => ({
           id: a.user_id,

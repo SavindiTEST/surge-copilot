@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { errorMessage } from '../../api'
 import { useLoad, useToast } from '../../ui'
-import { Av, Btn, Dialog, Hd, Ic, Note, PageError, PageLoading, TextArea } from '../../ui/kit'
+import { Av, Bar, Btn, Dialog, Hd, Ic, Note, PageError, PageLoading, TextArea } from '../../ui/kit'
 import type { HmPosition } from './Decisions'
 
 interface Column {
@@ -174,6 +174,7 @@ export default function Compare() {
                 <div className="grow">
                   <div className="ttl">{c.name}</div>
                   <div className="sub">CV score {c.ai_score ?? '—'}</div>
+                  {c.ai_score !== null && <Bar value={c.ai_score} thin style={{ display: 'block', margin: '5px 0 3px', maxWidth: 140 }} />}
                   {c.unfinished && <span className="tag a">Interview incomplete</span>}
                   {c.outdated_score && <span className="tag a">Score uses an older skills list</span>}
                 </div>

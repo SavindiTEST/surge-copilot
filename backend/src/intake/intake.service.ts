@@ -751,6 +751,27 @@ export class IntakeService implements OnModuleInit, OnModuleDestroy {
   // -------------------------------------------------------------------
   // Design v3: duplicate check, consent and retry
   // -------------------------------------------------------------------
+  /**
+   * The candidate's email as written in their CV, so HR does not have to type it.
+   * Read on our own server: nothing is stored and nothing is sent to the AI service.
+   * Hidden text is ignored, so a planted address is never picked up.
+   */
+  async readEmail(file: UploadedFile | undefined, user: AuthUser) {
+    requireRole(user, 'hr');
+    if (!file) throw new BadRequestException('Add a CV');
+    this.validateFile(file);
+
+    try {
+      const { visibleText } = await this.analysis.analyse(file.buffer, file.originalname);
+      // The first address is the candidate's own; referees come further down.
+      const email = visibleText.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(\.[A-Z0-9-]+)*\.[A-Z]{2,}/i)?.[0];
+
+      return { email: email?.toLowerCase() ?? null };
+    } catch {
+      return { email: null };
+    }
+  }
+
   /** Emails already used by a candidate for this position. */
   async checkEmails(positionId: string, emails: unknown, user: AuthUser) {
     requireRole(user, 'hr');

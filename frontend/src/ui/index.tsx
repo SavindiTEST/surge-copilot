@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { AlertCircle, Inbox, X } from 'lucide-react'
-import api, { errorMessage } from '../api'
+import api, { errorMessage, pageCache } from '../api'
 import { Ic } from './icons'
 import { avatarColour, scoreColour } from '../lib/format'
 
@@ -54,7 +54,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div role="status" aria-live="polite">
         {toast && (
           <div key={toast.id} className={`toast${toast.error ? ' err' : ''}`}>
-            <Ic n={toast.error ? 'alertCircle' : 'checkCircle'} />
+            {toast.error ? (
+              <Ic n="alertCircle" />
+            ) : (
+              <svg className="okmark" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" pathLength="1" />
+                <path d="M7.5 12.5l3 3 6-6.5" pathLength="1" />
+              </svg>
+            )}
             <span>{toast.text}</span>
             {toast.undo && (
               <b
@@ -90,11 +97,19 @@ export function useToast() {
 }
 
 export function useLoad<T>(url: string | null, params?: Record<string, unknown>) {
-  const [data, setData] = useState<T | null>(null)
+  const key = JSON.stringify(params ?? {})
+  const page = url ? `${url} ${key}` : ''
+  const [data, setData] = useState<T | null>(() => (pageCache.entries.get(page) as T | undefined) ?? null)
+  const [shown, setShown] = useState(page)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const [settled, setSettled] = useState('')
-  const key = JSON.stringify(params ?? {})
+  // Moving to something already seen shows it straight away.
+  if (shown !== page) {
+    setShown(page)
+    const hit = pageCache.entries.get(page) as T | undefined
+    if (hit !== undefined) setData(hit)
+  }
   const request = `${url} ${key} ${tick}`
   // Loading until the answer to the latest request has arrived.
   const loading = Boolean(url) && settled !== request
@@ -103,12 +118,15 @@ export function useLoad<T>(url: string | null, params?: Record<string, unknown>)
     if (!url) return
 
     let alive = true
+    const version = pageCache.version
 
     api
       .get<T>(url, { params: JSON.parse(key) })
       .then(({ data: result }) => {
         if (!alive) return
-        setData(result)
+        if (version === pageCache.version) pageCache.entries.set(`${url} ${key}`, result)
+        // Unchanged data keeps the same object, so anything typed on the page is not reset.
+        setData(previous => (tick === 0 && JSON.stringify(previous) === JSON.stringify(result) ? previous : result))
         setError(null)
       })
       .catch(err => {
@@ -121,7 +139,7 @@ export function useLoad<T>(url: string | null, params?: Record<string, unknown>)
     return () => {
       alive = false
     }
-  }, [url, key, request])
+  }, [url, key, request, tick])
 
   const reload = useCallback(() => setTick(t => t + 1), [])
 

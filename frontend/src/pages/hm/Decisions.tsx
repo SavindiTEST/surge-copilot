@@ -1,6 +1,6 @@
 import { useAuth } from '../../lib/auth'
 import { useLoad } from '../../ui'
-import { Av, Btn, Chip, Hd, Ic, PageError, PageLoading, Panel } from '../../ui/kit'
+import { Av, Btn, Chip, CountUp, Hd, Ic, PageError, PageLoading, Panel } from '../../ui/kit'
 
 export interface HmPosition {
   id: string
@@ -58,7 +58,9 @@ export default function Decisions() {
                 [p.funnel.for_you, 'For you'],
               ].map(([n, label]) => (
                 <div key={label}>
-                  <div style={{ fontSize: 27, fontWeight: 700, lineHeight: 1.2 }}>{n}</div>
+                  <div style={{ fontSize: 27, fontWeight: 700, lineHeight: 1.2 }}>
+                    <CountUp value={Number(n)} />
+                  </div>
                   <div className="sub">{label}</div>
                 </div>
               ))}
@@ -94,7 +96,7 @@ export default function Decisions() {
               </div>
               <span style={{ width: 130, display: 'flex' }}>
                 <span className="bar t">
-                  <i style={{ width: `${p.progress}%` }} />
+                  <i className="grow0" style={{ width: `${p.progress}%` }} />
                 </span>
               </span>
             </div>

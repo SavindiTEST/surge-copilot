@@ -37,6 +37,9 @@ export interface AuthUser {
   email?: string | null;
 }
 
+/** Practice accounts ("Test Interviewer One" and the like) are left out of choices and name lists. */
+export const isTestAccount = (fullName: string | null | undefined): boolean => /^test\b/i.test((fullName ?? '').trim());
+
 export function isValidRole(role: unknown): role is UserRole {
   return (
     typeof role === 'string' &&

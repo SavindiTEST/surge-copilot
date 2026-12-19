@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import api, { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, UPLOAD_BATCH_FILES, errorMessage } from '../../api'
 import type { PositionSummary } from '../../lib/types'
@@ -15,8 +15,12 @@ interface Entry {
   check: Check
   reason?: string
   fresh: boolean
-  /** HR-11: no consent yet. Stored, but never read. */
+  /** HR-11: no consent yet. Stored, but never read by the AI. */
   pending?: boolean
+  /** Looking for the email inside the CV. */
+  reading?: boolean
+  /** Where the email box's value came from. */
+  from?: 'cv' | 'none' | 'typed'
 }
 
 const ACCEPT = ['pdf', 'docx', 'txt', 'jpg', 'jpeg', 'png']
@@ -72,6 +76,40 @@ export default function Upload() {
   const positionId = chosenId || open[0]?.id || ''
   const position = open.find(p => p.id === positionId)
 
+  const latest = useRef(entries)
+  useEffect(() => {
+    latest.current = entries
+  }, [entries])
+
+  // Fills each email box from the CV itself, two files at a time. HR types only the ones not found.
+  const fillEmails = async (list: Entry[]) => {
+    const queue = [...list]
+    const worker = async () => {
+      for (let e = queue.shift(); e; e = queue.shift()) {
+        const key = e.key
+        const form = new FormData()
+        form.append('file', e.file)
+        let email: string | null = null
+        try {
+          email = (await api.post<{ email: string | null }>('/intake/read-email', form)).data.email
+        } catch {
+          email = null
+        }
+        setEntries(cur =>
+          cur.map(x => {
+            if (x.key !== key) return x
+            // Anything HR typed while we were reading stays.
+            if (x.from === 'typed') return { ...x, reading: false }
+            return { ...x, reading: false, email: email ?? x.email, from: email || x.email ? 'cv' : 'none' }
+          }),
+        )
+      }
+    }
+    await Promise.all([worker(), worker()])
+    // Duplicates can only be spotted once the emails are in.
+    setTimeout(() => void recheck(latest.current), 0)
+  }
+
   // Duplicate check: same email twice in the batch, or already applied.
   const recheck = async (list: Entry[], forPosition = positionId) => {
     const emails = list.filter(e => e.check !== 'rejected' && EMAIL.test(e.email)).map(e => e.email.toLowerCase())
@@ -112,11 +150,12 @@ export default function Upload() {
         return { key, file, email: '', check: 'rejected', reason, fresh: true }
       }
       if (file.size > MAX_UPLOAD_BYTES) return { key, file, email: '', check: 'rejected', reason: `Over ${MAX_UPLOAD_LABEL}. Use a smaller file`, fresh: true }
-      return { key, file, email: emailFrom(file.name), check: IMAGE.includes(e) ? 'ocr' : 'ready', fresh: true }
+      return { key, file, email: emailFrom(file.name), check: IMAGE.includes(e) ? 'ocr' : 'ready', fresh: true, reading: true }
     })
     const next = [...added, ...entries]
     setEntries(next)
     void recheck(next)
+    void fillEmails(added.filter(e => e.reading))
     setTimeout(() => setEntries(cur => cur.map(x => ({ ...x, fresh: false }))), 450)
   }
 
@@ -126,7 +165,7 @@ export default function Upload() {
     if (entries.length) void recheck(entries, next)
   }
 
-  const setEmail = (key: string, email: string) => setEntries(cur => cur.map(e => (e.key === key ? { ...e, email, reason: e.reason === 'kept' ? undefined : e.reason } : e)))
+  const setEmail = (key: string, email: string) => setEntries(cur => cur.map(e => (e.key === key ? { ...e, email, from: 'typed', reason: e.reason === 'kept' ? undefined : e.reason } : e)))
   const togglePending = (key: string) => {
     setAgreed(false)
     setEntries(cur => cur.map(e => (e.key === key ? { ...e, pending: !e.pending } : e)))
@@ -155,7 +194,8 @@ export default function Upload() {
   const clearAll = () => {
     const before = entries
     setEntries([])
-    toast('Files cleared', { undo: () => setEntries(before), ms: 6000 })
+    // A read that finished while the list was empty is not repeated, so nothing is left spinning.
+    toast('Files cleared', { undo: () => setEntries(before.map(e => ({ ...e, reading: false }))), ms: 6000 })
   }
 
   const accepted = entries.filter(e => e.check !== 'rejected')
@@ -166,10 +206,12 @@ export default function Upload() {
   }
 
   const confirmedCount = accepted.filter(e => !e.pending).length
+  const reading = accepted.filter(e => e.reading).length
 
   const next = async () => {
     if (!position) return toast('Choose a position with an approved skills list', true)
     if (!accepted.length) return toast('Add at least one CV', true)
+    if (reading) return toast('Still reading the emails from the CVs', true)
     if (!consent) return toast('Choose how the candidates gave consent first', true)
     if (accepted.some(e => !EMAIL.test(e.email.trim()))) return toast('Add a valid email for each candidate', true)
     if (counts.check) return toast('Check the possible duplicates first', true)
@@ -376,15 +418,27 @@ export default function Upload() {
                       {e.check === 'rejected' ? (
                         <span className="t3">None</span>
                       ) : (
-                        <Input
-                          value={e.email}
-                          onChange={v => setEmail(e.key, v)}
-                          onBlur={() => void recheck(entries)}
-                          placeholder="name@example.com"
-                          ariaLabel={`Email for ${e.file.name}`}
-                          error={!EMAIL.test(e.email.trim())}
-                          style={{ height: 35, fontSize: 13 }}
-                        />
+                        <>
+                          <Input
+                            value={e.email}
+                            onChange={v => setEmail(e.key, v)}
+                            onBlur={() => void recheck(entries)}
+                            placeholder={e.reading ? 'Reading the CV…' : 'name@example.com'}
+                            ariaLabel={`Email for ${e.file.name}`}
+                            error={!e.reading && !EMAIL.test(e.email.trim())}
+                            style={{ height: 35, fontSize: 13 }}
+                          />
+                          {!e.reading && e.from === 'cv' && (
+                            <div className="sub" style={{ color: 'var(--g)' }}>
+                              Filled from the CV
+                            </div>
+                          )}
+                          {!e.reading && e.from === 'none' && (
+                            <div className="sub" style={{ color: 'var(--a)' }}>
+                              None found. Type it in
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td style={{ height: 58 }}>
@@ -443,7 +497,7 @@ export default function Upload() {
           </table>
           <div style={{ padding: '12px 18px 0', marginTop: 'auto' }}>
             <Note tone="b" icon="info">
-              Email candidates yourself; HireLens does not send anything. Click Confirmed to mark a CV as Pending: it is kept but not read.
+              Emails are filled in from each CV, so check them. HireLens sends nothing. Click Confirmed to mark a CV as Pending: it is kept, but not scored.
             </Note>
           </div>
           <div style={{ padding: '12px 18px 0' }}>
@@ -455,8 +509,8 @@ export default function Upload() {
             <Btn kind="q" disabled={!entries.length} why="No files to clear" onClick={clearAll}>
               Clear all
             </Btn>
-            <Btn kind="p" arrow busy={busy} busyLabel="Uploading" disabled={!accepted.length || !position || !consent || (confirmedCount > 0 && !agreed)} why={!position ? 'Choose a position first' : !accepted.length ? 'Add at least one CV' : !consent ? 'Choose how they gave consent first' : 'Tick the consent box first'} onClick={() => void next()}>
-              {accepted.length && !confirmedCount ? 'Upload without reading' : 'Upload and read CVs'}
+            <Btn kind="p" arrow busy={busy} busyLabel="Uploading" disabled={reading > 0 || !accepted.length || !position || !consent || (confirmedCount > 0 && !agreed)} why={reading ? 'Reading emails from the CVs' : !position ? 'Choose a position first' : !accepted.length ? 'Add at least one CV' : !consent ? 'Choose how they gave consent first' : 'Tick the consent box first'} onClick={() => void next()}>
+              {reading ? 'Reading emails…' : accepted.length && !confirmedCount ? 'Upload without reading' : 'Upload and read CVs'}
             </Btn>
           </div>
         </div>

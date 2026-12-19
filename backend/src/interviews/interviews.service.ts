@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { AccessService, ApplicationRow, PositionRow } from '../common/access.service';
 import { AuditService } from '../common/audit.service';
-import { AuthUser, initials, isUuid, requireRole } from '../common/roles';
+import { AuthUser, initials, isUuid, requireRole, isTestAccount } from '../common/roles';
 import { stageLabel } from '../common/stages';
 import { AiService } from '../ai/ai.service';
 import { HireLensAiService } from '../ai/hirelens-ai.service';
@@ -1278,7 +1278,7 @@ export class InterviewsService {
     return {
       application_id: application.id,
       candidate: { code: candidate?.code ?? 'C-????', name: candidate?.full_name ?? null },
-      hiring_managers: managerIds.map(id => managerNames.get(id)?.full_name).filter(Boolean),
+      hiring_managers: managerIds.map(id => managerNames.get(id)?.full_name).filter(name => name && !isTestAccount(name)),
       max_total: notes.length * 5,
       position: { id: position.id, title: position.title },
       submitted: true,

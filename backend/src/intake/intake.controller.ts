@@ -60,6 +60,12 @@ export class IntakeController {
     return this.intake.upload(positionId, uploaded?.files ?? [], body ?? {}, request.user, uploaded?.proof?.[0]);
   }
 
+  @Post('intake/read-email')
+  @UseInterceptors(FileInterceptor('file', { limits: UPLOAD_LIMITS }))
+  readEmail(@UploadedFile() file: Express.Multer.File, @Req() request: any) {
+    return this.intake.readEmail(file, request.user);
+  }
+
   @Post('intake/consent/proof')
   @UseInterceptors(FileInterceptor('proof', { limits: UPLOAD_LIMITS }))
   attachProof(@UploadedFile() file: Express.Multer.File, @Body() body: { application_ids?: string }, @Req() request: any) {
@@ -128,6 +134,15 @@ export class IntakeController {
     @Req() request: any,
   ) {
     return this.ranking.shortlist(positionId, body?.application_ids, request.user, body?.reason);
+  }
+
+  @Post('intake/positions/:positionId/unshortlist')
+  unshortlist(
+    @Param('positionId', ParseUUIDPipe) positionId: string,
+    @Body() body: { application_id?: unknown },
+    @Req() request: any,
+  ) {
+    return this.ranking.unshortlist(positionId, body?.application_id, request.user);
   }
 
   // ---------------- Candidates ----------------

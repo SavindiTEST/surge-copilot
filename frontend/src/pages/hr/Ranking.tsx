@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import api, { errorMessage } from '../../api'
+import { CONSENT_SOURCES } from '../../lib/consent'
 import type { PositionSummary } from '../../lib/types'
 import { useLoad, useSync, useToast } from '../../ui'
-import { Bar, Bl, Btn, Chip, Ck, Dialog, Field, Hd, Ic, Input, Meter, Note, PageError, PageLoading, Seg, Tag } from '../../ui/kit'
+import { Bar, Bl, Btn, CheckLine, Chip, Ck, Dialog, Field, Hd, Ic, Input, Meter, Note, PageError, PageLoading, Seg, Tag } from '../../ui/kit'
 
 interface Candidate {
   application_id: string
@@ -20,6 +21,7 @@ interface Candidate {
   stage: string
   stage_label: string
   can_shortlist: boolean
+  needs_consent?: boolean
 }
 
 interface RankingData {
@@ -103,8 +105,13 @@ export default function Ranking() {
   const [sel, setSel] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState(false)
   const [reason, setReason] = useState('')
+  // Asked only when someone ticked has no consent on record.
+  const [consentSource, setConsentSource] = useState('')
+  const [agreed, setAgreed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [rescoring, setRescoring] = useState(false)
+  const [removing, setRemoving] = useState<Candidate | null>(null)
+  const shortlistPanel = useRef<HTMLDivElement>(null)
   const filter = (params.get('filter') as Filter) || 'all'
 
   useSync(id, () => setSel(new Set()))
@@ -117,7 +124,8 @@ export default function Ranking() {
     rescore: list.filter(c => c.flags.includes('outdated_score')).length,
   }
   const rows = list.filter(c => filter === 'all' || (filter === 'top' ? c.score >= 80 : filter === 'flagged' ? c.hidden_text : c.flags.includes('outdated_score')))
-  const picked = list.filter(c => sel.has(c.application_id))
+  const picked = list.filter(c => c.can_shortlist && sel.has(c.application_id))
+  const waiting = picked.filter(c => c.needs_consent)
 
   const toggle = (c: Candidate) => {
     if (!c.can_shortlist) return
@@ -162,6 +170,9 @@ export default function Ranking() {
   const shortlist = async () => {
     setBusy(true)
     try {
+      if (waiting.length) {
+        await api.post('/intake/consent/confirm', { items: waiting.map(c => ({ application_id: c.application_id, source: consentSource })) })
+      }
       const { data: res } = await api.post<{ message: string; moved: string[]; skipped: { reason: string }[] }>(`/intake/positions/${id}/shortlist`, {
         application_ids: picked.map(c => c.application_id),
         reason: reason.trim() || undefined,
@@ -169,13 +180,28 @@ export default function Ranking() {
       setConfirm(false)
       setSel(new Set())
       setReason('')
-      toast(res.skipped.length ? `${res.message}. ${res.skipped[0].reason}` : `${res.moved.length} candidate${res.moved.length === 1 ? '' : 's'} shortlisted`, !!res.skipped.length && !res.moved.length)
-      // Next step: book an interview, starting with the highest ranked.
-      const first = picked.find(c => res.moved.includes(c.application_id))
-      if (first) navigate(`/hr/interviews/${first.application_id}`)
-      else reload()
+      toast(res.skipped.length ? `${res.message}. ${res.skipped[0].reason}` : `${res.moved.length} added to your shortlist below. Book their interview next.`, !!res.skipped.length && !res.moved.length)
+      reload()
+      // Show where they went.
+      setTimeout(() => shortlistPanel.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 500)
     } catch (err) {
       toast(errorMessage(err, 'Unable to shortlist'), true)
+      reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!removing) return
+    setBusy(true)
+    try {
+      await api.post(`/intake/positions/${id}/unshortlist`, { application_id: removing.application_id })
+      toast(`${removing.code} is back in “Pick from these”`)
+      setRemoving(null)
+      reload()
+    } catch (err) {
+      toast(errorMessage(err, 'Unable to remove them'), true)
     } finally {
       setBusy(false)
     }
@@ -239,12 +265,41 @@ export default function Ranking() {
   if (loading && !data) return <PageLoading />
   if (error || !data) return <PageError message={error ?? 'Unable to load the ranking'} onRetry={reload} />
 
+  // The three places a candidate can be, in the order HR works through them.
+  const toPick = rows.filter(c => c.can_shortlist)
+  const chosen = rows.filter(c => c.stage === 'shortlisted')
+  const later = rows.filter(c => !c.can_shortlist && c.stage !== 'shortlisted')
+  const many = (n: number) => `${n} candidate${n === 1 ? '' : 's'}`
+  const cell = { height: 52 }
+
+  const person = (c: Candidate) => (
+    <div className="row">
+      <Bl size={26} />
+      <b>{c.code}</b>
+    </div>
+  )
+  const score = (c: Candidate) => (
+    <div className="row">
+      <b style={{ width: 20 }}>{c.score}</b>
+      <span style={{ width: 80, display: 'flex' }}>
+        <Bar value={c.score} thin />
+      </span>
+    </div>
+  )
+  const heading = (title: string, count: number, help: string) => (
+    <div className="row" style={{ padding: '13px 18px', gap: 12 }}>
+      <b style={{ fontSize: 16.5 }}>{title}</b>
+      <Tag>{count}</Tag>
+      <span className="s13 t2">{help}</span>
+    </div>
+  )
+
   return (
     <>
       <Hd
         back={{ label: position.title, to: '/hr/positions' }}
         title="Ranking"
-        ds={`${data.total_scored} consented CVs, scored against skills list v${data.position.requirements_version}. Names are hidden.${data.processing ? ` ${data.processing} still being read.` : ''}`}
+        ds={`${data.total_scored} CVs scored against skills list v${data.position.requirements_version}. Best match first. Names are hidden.${data.processing ? ` ${data.processing} still being read.` : ''}`}
       >
         <Btn icon="scale" to={`/hr/positions/${id}/check`}>
           Check against recruiters
@@ -261,6 +316,9 @@ export default function Ranking() {
           </Btn>
         </Note>
       )}
+      <Note tone="b" icon="info">
+        <b>How it works:</b> tick the people you want, press <b>Shortlist</b>, then book their interview. Changed your mind? Press <b>Remove</b> in your shortlist.
+      </Note>
       <div className="row">
         <Seg<Filter>
           label="Filter candidates"
@@ -283,11 +341,13 @@ export default function Ranking() {
           Not met
         </span>
       </div>
-      <div className="panel" style={{ overflow: 'hidden' }}>
+
+      <div className="panel" style={{ flex: 'none', overflow: 'hidden' }}>
+        {heading('1. Pick from these', toPick.length, 'New CVs you upload appear here. Click anywhere on a row to tick or untick it.')}
         <table>
           <thead>
             <tr>
-              <th />
+              <th>Pick</th>
               <th>Rank</th>
               <th>Candidate</th>
               <th>Score</th>
@@ -295,82 +355,173 @@ export default function Ranking() {
               <th>Nice to have</th>
               <th>Strongest evidence</th>
               <th>List</th>
+              <th />
             </tr>
           </thead>
           <tbody>
-            {rows.map(c => (
-              <tr key={c.application_id} className={`c${sel.has(c.application_id) ? ' sel' : ''}`} onClick={() => open(c)}>
-                <td style={{ height: 52 }} onClick={e => e.stopPropagation()}>
-                  <span title={c.can_shortlist ? undefined : `Already ${c.stage_label.toLowerCase()}`} style={c.can_shortlist ? undefined : { opacity: 0.35, pointerEvents: 'none' }}>
-                    <Ck on={sel.has(c.application_id)} label={`Select ${c.code}`} onChange={() => toggle(c)} />
-                  </span>
+            {toPick.map(c => (
+              <tr key={c.application_id} className={`c${sel.has(c.application_id) ? ' sel' : ''}`} onClick={() => toggle(c)}>
+                <td style={cell} onClick={e => e.stopPropagation()}>
+                  <Ck on={sel.has(c.application_id)} label={`Pick ${c.code}`} onChange={() => toggle(c)} />
                 </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>
                   <span className="t2">{c.rank}</span>
                 </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>
                   <div className="row">
-                    <Bl size={26} />
-                    <b>{c.code}</b>
+                    {person(c)}
+                    {c.needs_consent && <Tag tone="a">No consent yet</Tag>}
                   </div>
                 </td>
-                <td style={{ height: 52 }}>
-                  <div className="row">
-                    <b style={{ width: 20 }}>{c.score}</b>
-                    <span style={{ width: 92, display: 'flex' }}>
-                      <Bar value={c.score} thin />
-                    </span>
-                  </div>
-                </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>{score(c)}</td>
+                <td style={cell}>
                   <Meter values={meter(c.must)} />
                 </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>
                   <Meter values={meter(c.nice)} />
                 </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>
                   {c.hidden_text ? (
-                    <span className="t2">
-                      <Tag tone="a" icon="shieldAlert">
-                        Hidden text removed
-                      </Tag>
-                    </span>
+                    <Tag tone="a" icon="shieldAlert">
+                      Hidden text removed
+                    </Tag>
                   ) : c.flags.includes('outdated_score') ? (
-                    <span className="t2">
-                      <Tag tone="b" icon="refresh">
-                        Re-scoring required
-                      </Tag>
-                    </span>
+                    <Tag tone="b" icon="refresh">
+                      Re-scoring required
+                    </Tag>
                   ) : (
                     <span className="t2">{c.evidence ?? 'No direct evidence quoted'}</span>
                   )}
                 </td>
-                <td style={{ height: 52 }}>
+                <td style={cell}>
                   <span className="ver">v{c.list_version ?? data.position.requirements_version}</span>
+                </td>
+                <td style={cell} onClick={e => e.stopPropagation()}>
+                  <Btn sm onClick={() => open(c)}>
+                    View
+                  </Btn>
                 </td>
               </tr>
             ))}
-            {!rows.length && (
+            {!toPick.length && (
               <tr>
-                <td colSpan={8} className="t2" style={{ height: 52, textAlign: 'center' }}>
-                  No candidates match this filter.
+                <td colSpan={9} className="t2" style={{ height: 52, textAlign: 'center' }}>
+                  {filter === 'all' ? 'No one is waiting. New CVs you upload appear here.' : 'No one here matches this filter.'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
       </div>
-      <div className="panel" style={{ flexDirection: 'row', alignItems: 'center', padding: '12px 18px', gap: 14, borderColor: '#d8323b' }}>
-        <b className="nw">{picked.length} selected</b>
-        <span className="s13 t2">The AI only ranks. Shortlisting is your decision. Ties are ordered by must-have score, then upload time.</span>
-        <span className="sp" />
-        <Btn kind="q" disabled={!picked.length} why="Nothing selected" onClick={() => setSel(new Set())}>
-          Clear
-        </Btn>
-        <Btn kind="p" disabled={!picked.length} why="Tick at least one candidate" onClick={() => setConfirm(true)}>
-          Shortlist {picked.length} candidate{picked.length === 1 ? '' : 's'}
-        </Btn>
+
+      {(toPick.length > 0 || picked.length > 0) && (
+        <div className="panel" style={{ flex: 'none', flexDirection: 'row', alignItems: 'center', padding: '12px 18px', gap: 14, borderColor: '#d8323b', background: '#1d1416', position: 'sticky', bottom: 0, zIndex: 3 }}>
+          <b>{picked.length ? `${picked.length} picked: ${picked.map(c => c.code).join(', ')}` : 'Nobody picked yet'}</b>
+          {!picked.length && <span className="s13 t2">Tick a box above. The AI only ranks, you decide.</span>}
+          <span className="sp" />
+          {picked.length > 0 && (
+            <Btn kind="q" onClick={() => setSel(new Set())}>
+              Untick all
+            </Btn>
+          )}
+          <Btn
+            kind="p"
+            disabled={!picked.length}
+            why="Tick at least one candidate"
+            onClick={() => {
+              setAgreed(false)
+              setConfirm(true)
+            }}
+          >
+            {picked.length ? `Shortlist ${many(picked.length)}` : 'Shortlist'}
+          </Btn>
+        </div>
+      )}
+
+      <div ref={shortlistPanel} className="panel" style={{ flex: 'none', overflow: 'hidden' }}>
+        {heading('2. Your shortlist', chosen.length, 'The people you picked. Next step: book their interview.')}
+        <table>
+          <tbody>
+            {chosen.map(c => (
+              <tr key={c.application_id}>
+                <td style={{ ...cell, width: 190 }}>{person(c)}</td>
+                <td style={{ ...cell, width: 170 }}>{score(c)}</td>
+                <td style={cell}>
+                  <span className="t2">{c.evidence ?? ''}</span>
+                </td>
+                <td style={{ ...cell, width: 330 }}>
+                  <div className="row" style={{ justifyContent: 'flex-end' }}>
+                    <Btn sm onClick={() => open(c)}>
+                      View
+                    </Btn>
+                    <Btn sm kind="p" icon="calendar" to={`/hr/interviews/${c.application_id}`}>
+                      Book interview
+                    </Btn>
+                    <Btn sm onClick={() => setRemoving(c)}>
+                      Remove
+                    </Btn>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {!chosen.length && (
+              <tr>
+                <td className="t2" style={{ height: 52, textAlign: 'center' }}>
+                  Nobody is shortlisted yet.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
+
+      {later.length > 0 && (
+        <div className="panel" style={{ flex: 'none', overflow: 'hidden' }}>
+          {heading('3. Already in interviews or later', later.length, 'These cannot be changed here. Use the Pipeline page.')}
+          <table>
+            <tbody>
+              {later.map(c => (
+                <tr key={c.application_id}>
+                  <td style={{ ...cell, width: 190 }}>{person(c)}</td>
+                  <td style={{ ...cell, width: 170 }}>{score(c)}</td>
+                  <td style={cell}>
+                    <Tag tone="g">{c.stage_label}</Tag>
+                  </td>
+                  <td style={{ ...cell, width: 330 }}>
+                    <div className="row" style={{ justifyContent: 'flex-end' }}>
+                      <Btn sm onClick={() => open(c)}>
+                        View
+                      </Btn>
+                      <Btn sm to="/hr/pipeline">
+                        Open Pipeline
+                      </Btn>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {removing && (
+        <Dialog
+          width={460}
+          title={`Remove ${removing.code} from the shortlist?`}
+          sub={data.position.title}
+          onClose={() => setRemoving(null)}
+          footer={
+            <>
+              <Btn onClick={() => setRemoving(null)}>Keep them</Btn>
+              <Btn kind="p" busy={busy} busyLabel="Removing" onClick={() => void remove()}>
+                Remove
+              </Btn>
+            </>
+          }
+        >
+          <div className="t2">They go back to “Pick from these”, and you can shortlist them again. Any interview time booked for them is cleared.</div>
+        </Dialog>
+      )}
 
       {confirm && (
         <Dialog
@@ -382,7 +533,7 @@ export default function Ranking() {
           footer={
             <>
               <Btn onClick={() => setConfirm(false)}>Cancel</Btn>
-              <Btn kind="p" busy={busy} busyLabel="Shortlisting" onClick={() => void shortlist()}>
+              <Btn kind="p" busy={busy} busyLabel="Shortlisting" disabled={waiting.length > 0 && !(consentSource && agreed)} why="Confirm their consent first" onClick={() => void shortlist()}>
                 Shortlist {picked.length} candidate{picked.length === 1 ? '' : 's'}
               </Btn>
             </>
@@ -396,6 +547,18 @@ export default function Ranking() {
               <b>{c.score}</b>
             </div>
           ))}
+          {waiting.length > 0 && (
+            <>
+              <Note tone="a" icon="shieldAlert">
+                {waiting.map(c => c.code).join(', ')} {waiting.length === 1 ? 'has' : 'have'} no consent on record. Confirm it to shortlist.
+              </Note>
+              <div className="sub">How did they agree?</div>
+              <Seg<string> label="How did they agree?" value={consentSource} onChange={setConsentSource} options={CONSENT_SOURCES} />
+              <CheckLine on={agreed} onChange={setAgreed}>
+                {waiting.length === 1 ? 'This person was' : 'These people were'} told that AI helps read their CV, and agreed.
+              </CheckLine>
+            </>
+          )}
           <Field label="Reason" optional>
             <Input value={reason} onChange={setReason} placeholder="Why these candidates?" />
           </Field>

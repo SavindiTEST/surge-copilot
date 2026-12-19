@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { AccessService, AssignmentRole } from '../common/access.service';
 import { AuditService } from '../common/audit.service';
-import { AuthUser, isUuid, requireRole } from '../common/roles';
+import { AuthUser, isUuid, requireRole, isTestAccount } from '../common/roles';
 
 const ASSIGNMENT_ROLES: AssignmentRole[] = ['interviewer', 'hiring_manager'];
 
@@ -33,7 +33,7 @@ export class TeamService {
       throw new InternalServerErrorException('Unable to load staff');
     }
 
-    return data ?? [];
+    return (data ?? []).filter(p => !isTestAccount(p.full_name));
   }
 
   async myPositions(user: AuthUser) {
