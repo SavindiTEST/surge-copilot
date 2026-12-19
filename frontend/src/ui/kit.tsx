@@ -612,15 +612,23 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
+  // Pages pass a new onClose each time they redraw, which includes every letter
+  // typed. Keeping it here means the cursor is only placed when the box opens.
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') close.current()
     }
     window.addEventListener('keydown', onKey)
-    const first = ref.current?.querySelector<HTMLElement>('input,textarea,[tabindex="0"]')
+    const box = ref.current
+    const first = box?.querySelector<HTMLElement>('input:not([type="file"]),textarea') ?? box?.querySelector<HTMLElement>('[tabindex="0"]')
     first?.focus({ preventScroll: true })
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
   const host = document.getElementById('dl') ?? document.body
 
