@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import api, { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, UPLOAD_BATCH_FILES, errorMessage } from '../../api'
+import api, { MAX_REQUEST_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES, MAX_UPLOAD_LABEL, UPLOAD_BATCH_FILES, errorMessage } from '../../api'
 import type { PositionSummary } from '../../lib/types'
 import { useLoad, useToast } from '../../ui'
 import { CONSENT_SOURCES, PROOF_TYPES } from '../../lib/consent'
@@ -54,6 +54,33 @@ function emailFrom(name: string) {
   return m ? m[0].replace(/\.(pdf|docx?|txt|jpe?g|png)$/i, '').toLowerCase() : ''
 }
 
+// Splits the CVs into small groups. Each group is sent to the server as one request.
+// A new group starts when the group has enough files, or the next file would make it too big.
+// "extraBytes" is the proof file, which is sent again with every group.
+function makeGroups(list: Entry[], extraBytes: number): Entry[][] {
+  const groups: Entry[][] = []
+  let group: Entry[] = []
+  let bytes = extraBytes
+
+  for (const entry of list) {
+    const full = group.length === UPLOAD_BATCH_FILES
+    const tooBig = bytes + entry.file.size > MAX_REQUEST_BYTES
+
+    if (group.length > 0 && (full || tooBig)) {
+      groups.push(group)
+      group = []
+      bytes = extraBytes
+    }
+
+    group.push(entry)
+    bytes = bytes + entry.file.size
+  }
+
+  if (group.length > 0) groups.push(group)
+
+  return groups
+}
+
 export default function Upload() {
   const navigate = useNavigate()
   const toast = useToast()
@@ -71,6 +98,10 @@ export default function Upload() {
   const [proof, setProof] = useState<File | null>(null)
   const proofInput = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  // How many CVs have been sent so far.
+  const [sent, setSent] = useState(0)
+  // Kept if an upload stops half way, so the rest joins the same batch.
+  const unfinishedBatch = useRef<string | undefined>(undefined)
 
   const open = useMemo(() => (positions ?? []).filter(p => p.status === 'approved' && !p.closed_at && !p.draft_version), [positions])
   const positionId = chosenId || open[0]?.id || ''
@@ -140,8 +171,8 @@ export default function Upload() {
     const list = [...files]
     if (!list.length) return
     setAgreed(false)
-    const room = 100 - entries.length
-    if (list.length > room) toast(`Up to 100 files at a time. ${list.length - Math.max(room, 0)} were left out.`, true)
+    const room = MAX_UPLOAD_FILES - entries.length
+    if (list.length > room) toast(`Up to ${MAX_UPLOAD_FILES} files at a time. ${list.length - Math.max(room, 0)} were left out.`, true)
     const added: Entry[] = list.slice(0, Math.max(room, 0)).map(file => {
       const e = ext(file.name)
       const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`
@@ -194,6 +225,7 @@ export default function Upload() {
   const clearAll = () => {
     const before = entries
     setEntries([])
+    unfinishedBatch.current = undefined
     // A read that finished while the list was empty is not repeated, so nothing is left spinning.
     toast('Files cleared', { undo: () => setEntries(before.map(e => ({ ...e, reading: false }))), ms: 6000 })
   }
@@ -216,12 +248,15 @@ export default function Upload() {
     if (accepted.some(e => !EMAIL.test(e.email.trim()))) return toast('Add a valid email for each candidate', true)
     if (counts.check) return toast('Check the possible duplicates first', true)
     if (confirmedCount && !agreed) return toast('Tick the consent box first', true)
+    const proofBytes = proof?.size ?? 0
+    if (accepted.some(e => e.file.size + proofBytes > MAX_REQUEST_BYTES)) return toast('The proof file is too large to send with these CVs. Attach a smaller proof file', true)
     setBusy(true)
-    let batch: string | undefined
+    setSent(0)
+    let batch = unfinishedBatch.current
     let refused = 0
+    const done: string[] = []
     try {
-      for (let i = 0; i < accepted.length; i += UPLOAD_BATCH_FILES) {
-        const part = accepted.slice(i, i + UPLOAD_BATCH_FILES)
+      for (const part of makeGroups(accepted, proofBytes)) {
         const form = new FormData()
         part.forEach(e => form.append('files', e.file))
         form.append('emails', JSON.stringify(part.map(e => e.email.trim())))
@@ -234,13 +269,20 @@ export default function Upload() {
         const { data } = await api.post<{ batch: string; failed: { file_name: string }[] }>(`/intake/positions/${position.id}/upload`, form)
         batch = data.batch
         refused += data.failed.length
+        part.forEach(e => done.push(e.key))
+        setSent(done.length)
       }
+      unfinishedBatch.current = undefined
       // HR-10: say how many worked and how many did not, counting files refused before sending.
       const failed = refused + counts.rejected
       toast(`${accepted.length - refused} uploaded, ${failed} failed`, failed > 0)
       navigate(confirmedCount ? `/hr/progress?position=${position.id}&batch=${batch}` : `/hr/consent?batch=${batch}&position=${position.id}`)
     } catch (err) {
-      toast(errorMessage(err, 'Unable to upload the CVs'), true)
+      // Take the CVs that did upload off the list, so pressing Upload again cannot add them twice.
+      unfinishedBatch.current = batch
+      setEntries(cur => cur.filter(e => !done.includes(e.key)))
+      const why = errorMessage(err, 'Unable to upload the CVs')
+      toast(done.length ? `${done.length} uploaded before it stopped. Press Upload again for the rest. ${why}` : why, true)
     } finally {
       setBusy(false)
     }
@@ -342,7 +384,7 @@ export default function Upload() {
           </span>
           <b style={{ fontSize: 16.5, color: '#fff' }}>Drop CVs here</b>
           <span className="s13" style={{ marginBottom: 8 }}>
-            PDF, Word, text or a scanned image. Up to 100 files, {MAX_UPLOAD_LABEL} each.
+            PDF, Word, text or a scanned image. Up to {MAX_UPLOAD_FILES} files, {MAX_UPLOAD_LABEL} each.
           </span>
           <Btn
             icon="folder"
@@ -512,7 +554,7 @@ export default function Upload() {
             <Btn kind="q" disabled={!entries.length} why="No files to clear" onClick={clearAll}>
               Clear all
             </Btn>
-            <Btn kind="p" arrow busy={busy} busyLabel="Uploading" disabled={reading > 0 || !accepted.length || !position || !consent || (confirmedCount > 0 && !agreed)} why={reading ? 'Reading emails from the CVs' : !position ? 'Choose a position first' : !accepted.length ? 'Add at least one CV' : !consent ? 'Choose how they gave consent first' : 'Tick the consent box first'} onClick={() => void next()}>
+            <Btn kind="p" arrow busy={busy} busyLabel={`Uploading ${sent} of ${accepted.length}`} disabled={reading > 0 || !accepted.length || !position || !consent || (confirmedCount > 0 && !agreed)} why={reading ? 'Reading emails from the CVs' : !position ? 'Choose a position first' : !accepted.length ? 'Add at least one CV' : !consent ? 'Choose how they gave consent first' : 'Tick the consent box first'} onClick={() => void next()}>
               {reading ? 'Reading emails…' : accepted.length && !confirmedCount ? 'Upload without reading' : 'Upload and read CVs'}
             </Btn>
           </div>

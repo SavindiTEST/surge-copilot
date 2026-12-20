@@ -328,6 +328,7 @@ export class IntakeService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Add at least one CV');
     }
 
+    // This is the limit for ONE request. The screen allows 500 CVs and sends them in small groups.
     if (files.length > 100) {
       throw new BadRequestException('Upload up to 100 CVs at a time');
     }
@@ -665,7 +666,6 @@ export class IntakeService implements OnModuleInit, OnModuleDestroy {
 
     const items = documents
       .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at))
-      .slice(0, 100)
       .map(doc => {
         const formatLabel = (doc.file_format ?? doc.file_name.split('.').pop() ?? 'file').toUpperCase();
         let status: string;

@@ -91,6 +91,12 @@ export const MAX_UPLOAD_LABEL = `${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))}
 /** CVs sent per upload request. On the live site each request processes its own CVs. */
 export const UPLOAD_BATCH_FILES = API_ORIGIN ? 5 : 25
 
+/** Most CVs HR can add to one upload. */
+export const MAX_UPLOAD_FILES = 500
+
+/** Most bytes of files in one upload request. Only the live site has this limit. */
+export const MAX_REQUEST_BYTES = API_ORIGIN ? 4 * 1024 * 1024 : Infinity
+
 const api = axios.create({ baseURL: API_BASE, timeout: 180000 })
 
 const changesData = (method?: string) => Boolean(method) && method!.toLowerCase() !== 'get'

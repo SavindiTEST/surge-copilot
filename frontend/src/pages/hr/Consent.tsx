@@ -54,20 +54,28 @@ export default function Consent() {
   const confirm = async () => {
     setBusy(true)
     try {
-      if (proof) {
-        const form = new FormData()
-        form.append('application_ids', JSON.stringify(chosen.map(r => r.application_id)))
-        form.append('proof', proof)
-        await api.post('/intake/consent/proof', form)
+      // Send 50 at a time, so a large upload does not time out.
+      let message = ''
+      for (let i = 0; i < chosen.length; i += 50) {
+        const part = chosen.slice(i, i + 50)
+        if (proof) {
+          const form = new FormData()
+          form.append('application_ids', JSON.stringify(part.map(r => r.application_id)))
+          form.append('proof', proof)
+          await api.post('/intake/consent/proof', form)
+        }
+        const { data: res } = await api.post<{ message: string }>('/intake/consent/confirm', {
+          items: part.map(r => ({ application_id: r.application_id, source })),
+        })
+        message = res.message
       }
-      const { data: res } = await api.post<{ message: string }>('/intake/consent/confirm', {
-        items: chosen.map(r => ({ application_id: r.application_id, source })),
-      })
-      toast(res.message)
+      toast(message)
       navigate(`/hr/progress?position=${params.get('position') ?? chosen[0].position_id}${batch ? `&batch=${batch}` : ''}`)
     } catch (err) {
       toast(errorMessage(err, 'Unable to confirm consent'), true)
       setBusy(false)
+      // Some may already be confirmed, so show the up to date list.
+      reload()
     }
   }
 

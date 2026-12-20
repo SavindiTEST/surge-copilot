@@ -173,7 +173,18 @@ export class AccessService {
 
       if (error) this.fail(message);
 
-      rows.push(...(data ?? []));
+      // The database gives back at most 1000 rows at once. A full answer means
+      // there may be more, so read it again page by page.
+      if (data && data.length === 1000) {
+        const pages = await this.selectAll<T>(
+          (from, to) => (build(part) as any).order('id').range(from, to),
+          message,
+        );
+
+        rows.push(...pages);
+      } else {
+        rows.push(...(data ?? []));
+      }
     }
 
     return rows;
